@@ -410,8 +410,10 @@ jobs:
             echo '## Complete USB disk image'
             # shellcheck disable=SC2016
             echo '- Write `air5-ckb01-usb.img` (or decompressed `air5-ckb01-usb.img.gz`) to the whole USB drive, not a partition.'
+            # shellcheck disable=SC2016
             echo '- MBR partition table; bootable partition 1: 256 MiB FAT16 (`AIR5BOOT`) at LBA 2048.'
             if [[ ${#rootfs_opts[@]} -gt 0 ]]; then
+              # shellcheck disable=SC2016
               echo '- Partition 2: 1024 MiB ext4 (`AIR5ROOT`) persistent rootfs; auto-expands on first boot. Same-disk AIR5BOOT mounts read-only at /boot.'
             else
               echo '- No rootfs tarball available: single-partition RAM recovery image only.'
