@@ -178,7 +178,7 @@ jobs:
                          'PACKAGE_kmod-mhi-pci-generic', 'PACKAGE_kmod-mhi-wwan-ctrl',
                          'PACKAGE_kmod-ath11k-ahb', 'PACKAGE_ath11k-firmware-ipq8074',
                          'PACKAGE_wpad-basic-mbedtls', 'PACKAGE_iw', 'PACKAGE_iwinfo',
-                         'PACKAGE_wireless-regdb', 'PACKAGE_ckb01-modem', 'PACKAGE_luci-app-ckb01-modem', 'PACKAGE_qmi-utils',
+                         'PACKAGE_wireless-regdb', 'PACKAGE_ckb01-modem', 'PACKAGE_qmi-utils',
                          'PACKAGE_kmod-rmnet', 'PACKAGE_kmod-qrtr-mhi', 'PACKAGE_kmod-mhi-net',
                          'LIBQMI_WITH_QRTR_GLIB', 'LIBQMI_COLLECTION_FULL',
                          'PACKAGE_libffi'):

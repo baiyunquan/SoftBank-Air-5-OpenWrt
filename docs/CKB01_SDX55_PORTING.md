@@ -37,10 +37,16 @@ ifup cellular
 
 ## LuCI 与大陆软件源
 
-镜像包含 `luci-app-ckb01-modem`。LuCI 的“网络 → CKB01 SDX55 Modem”页面调用现有
-`ckb01-modem`，提供状态、QMI/QRTR 探测、通道发现、蜂窝接口启停、自动选网、临时 n78 测试以及
-CU 配置保存/恢复。页面只允许固定动作；配置切换仍要求 `/mnt/usb` 已挂载并由现有程序备份，
-不会把任意 shell 暴露给 rpcd。
+采用 OpenWrt 官方 `luci-proto-modemmanager`、`modemmanager` 与 `modemmanager-rpcd`，
+通过“状态 → 蜂窝网络”查看模块，在“网络 → 接口”选择 ModemManager 协议配置 APN、认证和 4G/5G 模式。
+现有 `cellular` 接口仍使用已适配的 `ckb01_qmi`；安装官方插件不等于 ModemManager 数据路径已经通过本机验证，
+不能同时用两个后端发起数据连接。
+
+2026-12-02 设备端已安装官方 `luci-proto-modemmanager` 26.335.43354~8a3611e、
+`modemmanager`/`modemmanager-rpcd` 1.24.0-r16。通过官方签名索引安装原始包，未使用自制 LuCI 页面。
+ModemManager 的 generic 插件已通过 `wwan0qmi0` 识别模块，并关联 `mhi_hwip0`；
+读取基带版本、SBM 配置、SIM 和 LTE/NR 频段成功。登录后的状态页 HTTP 200，
+页面使用的模块列表、模块详情、SIM 和位置 CGI 查询均返回 JSON。此记录不包含 ModemManager 拨号或重启验收。
 
 设备的 `/etc/apk/repositories.d/customfeeds.list` 固化了中科大 OpenWrt 镜像，覆盖
 `qualcommax/ipq807x` 和 `aarch64_cortex-a53` 的 base、luci、packages、routing、telephony、video
