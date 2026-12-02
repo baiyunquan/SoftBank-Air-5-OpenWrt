@@ -1,0 +1,97 @@
+{
+  "timestamp": "2026-10-20T23:33:00+08:00",
+  "device": {
+    "manufacturer": "QUALCOMM INCORPORATED",
+    "model": "SDX55 [Snapdragon X55 5G] (0306/010c)",
+    "revision": "MPSS.HI.2.0.3-00217-SDX55_CPEALL_PACK-1.576560.2.578897.2  1  [Mar 31 2023 10:00:00]",
+    "imei": "864970055080690",
+    "operating_mode": "online",
+    "hw_restricted": false,
+    "supported_networks": ["lte", "5gnr"],
+    "qrtr_node": 3
+  },
+  "sim_and_lock": {
+    "slot_1": {
+      "card_state": "present",
+      "application_type": "usim (2)",
+      "application_state": "ready",
+      "iccid_raw": "981802501286820888F1",
+      "iccid": "8981200521682880881F",
+      "country": "Japan (81)",
+      "carrier": "SoftBank (440-20)",
+      "pin1_state": "disabled",
+      "pin1_retries": 3,
+      "pin2_state": "enabled-not-verified",
+      "pin2_retries": 3
+    },
+    "personalization": {
+      "feature": "gw-service-provider",
+      "feature_id": 2,
+      "verify_retries_left": 255,
+      "unblock_retries_left": 0,
+      "policy_meaning": "SoftBank Service Provider Lock (3GPP TS 22.022 Level 3). 0xFF indicates infinite/unconstrained verification retries."
+    }
+  },
+  "efs_pdc_carrier_configurations": [
+    {
+      "index": 1,
+      "description": "Commercial-SBM",
+      "type": "software",
+      "size_bytes": 49484,
+      "version": "0xA011C0B",
+      "status": "Active",
+      "config_id": "BF:F8:74:0B:8B:A4:A5:79:E5:C2:14:99:B9:E4:F8:8D:07:73:CD:6F",
+      "carrier": "SoftBank Japan"
+    },
+    {
+      "index": 2,
+      "description": "OpenMkt-Commercial-CU",
+      "type": "software",
+      "size_bytes": 26180,
+      "version": "0xA011502",
+      "status": "Inactive",
+      "config_id": "3B:6D:F2:1A:5B:1E:34:BF:2B:66:35:77:80:BA:03:5B:D6:5D:1E:A3",
+      "carrier": "China Unicom (中国联通)"
+    },
+    {
+      "index": 3,
+      "description": "CPE_TEST_TEST-Lab",
+      "type": "software",
+      "size_bytes": 21052,
+      "version": "0xA01C801",
+      "status": "Inactive",
+      "config_id": "FD:62:4B:82:58:E5:13:8B:3C:B6:4A:EF:CB:D4:4D:98:06:0B:2F:3A",
+      "carrier": "Internal Lab Testing"
+    },
+    {
+      "index": 4,
+      "description": "ROW_Commercial",
+      "type": "software",
+      "size_bytes": 46476,
+      "version": "0xA010809",
+      "status": "Inactive",
+      "config_id": "C5:CC:46:17:C8:6E:94:E9:F8:C2:7E:EC:AA:18:F5:EB:12:27:2F:EA",
+      "carrier": "Rest of World Commercial (全网通公版)"
+    },
+    {
+      "index": 5,
+      "description": "hVoLTE_OPNMKT_CT",
+      "type": "software",
+      "size_bytes": 72200,
+      "version": "0xA0113F1",
+      "status": "Inactive",
+      "config_id": "3C:40:BB:EA:D3:B9:CC:CB:D8:0B:88:A3:AA:DD:04:41:C4:DC:10:C9",
+      "carrier": "China Telecom (中国电信)"
+    },
+    {
+      "index": 6,
+      "description": "Volte_OpenMkt-Commercial-CMCC",
+      "type": "software",
+      "size_bytes": 56344,
+      "version": "0xA012010",
+      "status": "Inactive",
+      "config_id": "C7:AD:10:91:50:3D:D9:E3:74:39:83:19:5E:41:C5:6C:59:3E:6D:A2",
+      "carrier": "China Mobile (中国移动)"
+    }
+  ]
+}
