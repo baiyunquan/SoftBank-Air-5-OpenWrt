@@ -35,6 +35,17 @@ ifup cellular
 
 `ckb01_qmi`先检查三路通过记录；会话程序经QMI14执行带endpoint的WDA GET，只接受raw-IP、无QoS头、双向无聚合。不尝试其他格式，读回不符时数据接口保持DOWN。IPv4/IPv6使用独立WDS客户端，客户端及数据handle由同一进程持有，退出时Stop Network并释放CID、关闭IP_HW0。IPv6失败只在明确的IP族不支持/3GPP IPv4-only响应时允许IPv4回退。其他错误保留日志并退避重试，不触发MHI reset。启动助手不自动切换MBN、不尝试SIM解锁、不修改NV。
 
+## LuCI 与大陆软件源
+
+镜像包含 `luci-app-ckb01-modem`。LuCI 的“网络 → CKB01 SDX55 Modem”页面调用现有
+`ckb01-modem`，提供状态、QMI/QRTR 探测、通道发现、蜂窝接口启停、自动选网、临时 n78 测试以及
+CU 配置保存/恢复。页面只允许固定动作；配置切换仍要求 `/mnt/usb` 已挂载并由现有程序备份，
+不会把任意 shell 暴露给 rpcd。
+
+设备的 `/etc/apk/repositories.d/customfeeds.list` 固化了中科大 OpenWrt 镜像，覆盖
+`qualcommax/ipq807x` 和 `aarch64_cortex-a53` 的 base、luci、packages、routing、telephony、video
+索引。自动生成的官方 `distfeeds.list` 保留作回退；定制 CKB01 包随镜像内置，不依赖公共镜像。
+
 ## CU切换和恢复
 
 本机原厂查询（2026-10-20）：
