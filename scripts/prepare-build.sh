@@ -50,6 +50,16 @@ cd "$OPENWRT_DIR"
 # 1. Configure feeds.
 [[ -f feeds.conf ]] || cp feeds.conf.default feeds.conf
 
+if [[ "$VARIANT" == ckb01 ]]; then
+  # The router image uses no video feed packages. Its current Qt5/Qt6 choices
+  # introduce recursive Kconfig dependencies even when unselected.
+  sed -i -E '/^src-[^[:space:]]+[[:space:]]+video[[:space:]]/d' feeds.conf
+  if [[ -d package/feeds/video ]]; then
+    find package/feeds/video -mindepth 1 -maxdepth 1 -type l -delete
+    rmdir package/feeds/video
+  fi
+fi
+
 if [[ -n "$FEEDS" ]]; then
   log::info "Appending custom feeds:"
   while IFS= read -r line; do

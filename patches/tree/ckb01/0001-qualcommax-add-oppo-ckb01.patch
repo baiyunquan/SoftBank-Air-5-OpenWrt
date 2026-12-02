@@ -1,6 +1,6 @@
 Subject: [PATCH] qualcommax: add OPPO CKB01 USB initramfs bring-up
 
-Base: JuliusBairaktaris/openwrt-ppe-nss a0d3cabc052f9c3c19a0abe2b2633195f703bccc
+Base: baiyunquan/openwrt 1176727b99d22dfca5ac3700c057e32948757673
 
 Add a RAM-only board profile with two PSGMII ports and PCIe/MHI.
 Use the hardware-verified GPIO37 PHY reset and LAN1/LAN2 port mapping.
@@ -10,12 +10,13 @@ new file mode 100644
 index 0000000..4930994
 --- /dev/null
 +++ b/target/linux/qualcommax/dts/ipq8072-ckb01.dts
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,225 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +
 +/dts-v1/;
 +
 +#include "ipq8074.dtsi"
++#include "pmp8074.dtsi"
 +#include "ipq8074-hk-cpu.dtsi"
 +#include "ipq8074-ess.dtsi"
 +#include <dt-bindings/gpio/gpio.h>
