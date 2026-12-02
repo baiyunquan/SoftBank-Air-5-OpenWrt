@@ -49,9 +49,10 @@ sysupgrade image in LuCI (System → Backup / Flash Firmware). After a fresh
 install, Wi-Fi is off and has no key.
 
 Images update themselves with `ppe-update` (System → Firmware update),
-keeping settings and added packages. Kernel modules install with
-`apk add kmod-<name>` from the release's own feed; the official OpenWrt
-kmods do not load. Coming from an `edma-nss` image, follow
+keeping settings and added packages. Kernel modules and the
+target's own packages (`libstdcpp6`, `iptables-*`, `qosify`, ...) install
+with `apk add` from the release's own feed, which stands in for the OpenWrt
+target feed; the official OpenWrt kmods do not load. Coming from an `edma-nss` image, follow
 [Migrating from edma-nss](https://github.com/JuliusBairaktaris/openwrt-ppe-nss/wiki/Migrating-from-edma-nss).
 
 The Xiaomi AX3600 is the test board. The other boards are built but not
@@ -88,7 +89,7 @@ git clone --branch ppe-nss https://github.com/JuliusBairaktaris/openwrt-ppe-nss 
 git clone https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder builder
 cd openwrt
 cp feeds.conf.default feeds.conf
-echo "src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;edma-nss" >> feeds.conf
+echo "src-git nss https://github.com/JuliusBairaktaris/nss-packages.git;ppe-nss" >> feeds.conf
 sed -i 's|^src-git luci .*|src-git luci https://github.com/JuliusBairaktaris/luci.git;luci-app-ppe-qos|' feeds.conf
 ./scripts/feeds update -a && ./scripts/feeds install -a
 patch -d feeds/packages -p1 < ../builder/patches/feeds/ppe-nss/packages/0001-*.patch   # hw_ppe.qos
