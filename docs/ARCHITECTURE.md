@@ -5,7 +5,6 @@
 | Workflow | Builds | Release |
 |---|---|---|
 | `build.yml` | `ppe-nss` of openwrt-ppe-nss, six groups | `ppe-nss-*`, a new one per build |
-| `build-ppe.yml` | `ppe-flow-offload`, every board of each subtarget, no NSS | `ppe-offload-test`, one prerelease updated in place |
 | `lint.yml` | nothing | runs `actionlint`, `shellcheck` and `yamllint` on workflow and script changes |
 | `custom.yml` | one image per `[build]` issue, from a release's ImageBuilder | `custom-<issue>-<run>` prerelease, deleted after seven days |
 | `pages.yml` | nothing | republishes the image picker on `gh-pages` |
@@ -20,13 +19,13 @@ flowchart LR
 
 | Job | Script | Does |
 |---|---|---|
-| `check` | `scripts/check-updates.sh` | Resolves the `ppe-nss` and `edma-nss` refs to commits. On a scheduled run it skips the build when the latest release already records both. Push and manual runs always build. |
+| `check` | `scripts/check-updates.sh` | Resolves the `ppe-nss` refs of both repositories to commits. On a scheduled run it skips the build when the latest release already records both. Push and manual runs always build. |
 | `stats` | `scripts/download-stats.sh` | Updates the download badge on the `stats` branch, including releases already pruned. |
 | `release` | | Opens a draft release and writes its notes, including the source commits. |
 | `build` | `scripts/prepare-build.sh` | One job per group. Checks out the source at the resolved commit, sets up feeds, patches, config and overlays, restores the caches, builds, and uploads the sysupgrade images, `sha256sums-<group>.txt`, `config-<group>.buildinfo`, the standalone ImageBuilder `imagebuilder-<group>.tar.zst` and the overlay `files-<group>.tar.gz` into the draft, and its target packages, `profiles.json` and manifests as a workflow artifact. |
 | `publish` | | Publishes the draft once every job succeeded and marks it latest. If any job failed, it deletes the draft. |
 | `prune` | `scripts/prune-releases.sh` | Keeps the newest `KEEP` releases of each prefix. |
-| `feed` | `scripts/publish-site.sh` | Pushes each build's target packages (kernel, every kmod, signed `packages.adb`) to `gh-pages` at `<tag>/<group>/`, where the image's `997-kmod-feed` uci-defaults points, drops the feeds of releases that no longer exist, and writes the image picker (`site/`) with `releases.json` and `<tag>/boards.json`. |
+| `feed` | `scripts/publish-site.sh` | Pushes each build's target packages (kernel, every kmod, every nonshared package, signed `packages.adb`) to `gh-pages` at `<tag>/<group>/`, where the image's `997-kmod-feed` uci-defaults points, drops the feeds of releases that no longer exist, and writes the image picker (`site/`) with `releases.json` and `<tag>/boards.json`. |
 
 ## Image picker, custom images and updates
 
@@ -44,8 +43,15 @@ prereleases older than seven days.
 
 Each image carries `/etc/ppe-release` (tag, group, site and repository).
 `ppe-update` reads `releases.json` and `boards.json`, flashes the newest
-image of its board and group, and installs the packages of `/etc/apk/world`
-that the new image lacks again after the reboot.
+image of its board and group (the automatic update takes the newest one that
+has been out for its delay), and installs the packages of `/etc/apk/world`
+that the new image lacks again after the reboot. Before it flashes, it
+resolves those packages against the new release's feeds in an empty apk root
+and stops if one cannot be installed; after the reboot, a package that still
+fails stays listed in `/etc/ppe-update/packages` and on the LuCI page, and the
+rest are installed. `/lib/upgrade/keep-apk-conffiles.sh` adds the conffiles a
+package creates at run time, such as tailscale's state, to the sysupgrade
+backup, which otherwise holds only the ones apk recorded a checksum for.
 
 ## Design choices
 
