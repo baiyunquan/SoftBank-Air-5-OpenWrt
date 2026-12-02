@@ -18,6 +18,8 @@ REQUIRED_FILES = (
     "sbin/init", "sbin/netifd", "usr/sbin/dropbear", "www/cgi-bin/luci",
     "usr/sbin/ckb01-diag", "usr/sbin/ckb01-art-backup",
     "etc/uci-defaults/99-ckb01-network",
+    "usr/sbin/ckb01-leds", "lib/functions/ckb01-leds.sh",
+    "etc/init.d/ckb01-leds", "etc/rc.d/S98ckb01-leds",
 )
 REQUIRED_MODULES = ("mhi_pci_generic", "mhi_wwan_ctrl")
 WIRELESS_FILES = (
@@ -165,6 +167,19 @@ def verify_board(dtb, wireless=False):
     require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
     require(prop(dtb, "/memory@40000000", "reg", "x") == [0, 0x40000000, 0, 0x20000000],
             "CKB01 DT does not describe 512 MiB RAM")
+    # OEM logical LEDs 0x100..0x603, cross-checked against both factory DTs.
+    for name, label, gpio in (("wifi-green", "green:wlan", 3),
+                              ("sim-red", "red:sim", 11), ("sim-green", "green:sim", 14),
+                              ("status-green", "green:status", 16),
+                              ("mobile-red", "red:mobile", 42), ("mobile-green", "green:mobile", 43),
+                              ("mobile-blue", "blue:mobile", 18),
+                              ("signal1-blue", "blue:signal1", 0),
+                              ("signal2-blue", "blue:signal2", 19),
+                              ("signal3-blue", "blue:signal3", 20), ("signal-red", "red:signal", 51)):
+        node = f"/leds/{name}"
+        require(prop(dtb, node, "gpios", "x")[-2:] == [gpio, 0],
+                f"LED {label} must use active-high GPIO{gpio}")
+        require(prop(dtb, node, "label") == label, f"LED {name} has the wrong label")
     frame = "/soc/interrupt-controller@b000000/v2m@0"
     try:
         require(prop(dtb, frame, "compatible") == "arm,gic-v2m-frame",

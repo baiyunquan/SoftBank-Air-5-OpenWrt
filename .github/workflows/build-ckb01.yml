@@ -1,9 +1,9 @@
-name: Build CKB01 USB initramfs
+name: Build Air 5 OpenWrt
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, ckb01-usb-bringup, ckb01-ath11k-bringup, ckb01-usb-default-packaging]
+    branches: [master]
     paths:
       - '.github/workflows/build-ckb01.yml'
       - 'devices/common-bringup/**'
@@ -33,8 +33,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  UPSTREAM_REPO: JuliusBairaktaris/openwrt-ppe-nss
-  UPSTREAM_SHA: a0d3cabc052f9c3c19a0abe2b2633195f703bccc
+  UPSTREAM_REPO: baiyunquan/openwrt
+  UPSTREAM_SHA: 1176727b99d22dfca5ac3700c057e32948757673
+  # Parents of the source merge above, retained in artifact provenance.
+  OPENWRT_MAIN_SHA: 9fdf81defe107103244874a1fda6f8c7ed5070e1
+  NSS_SOURCE_SHA: 02e9fb482d9d664c7ac60063ef4f2f9adce8c0a2
+  FEEDS: |
+    src-git nss https://github.com/JuliusBairaktaris/nss-packages.git^1f60d7e9409930bbd298eae1831c5b76d21eb1d2
   COMMON: common-bringup
   DEVICE: oppo_ckb01
   VARIANT: ckb01
@@ -56,11 +61,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update || true
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
             build-essential bison flex gawk gettext git glibc-source \
             libncurses-dev libssl-dev python3 rsync swig unzip wget \
             zlib1g-dev zstd u-boot-tools device-tree-compiler cpio file bsdextrautils \
-            dosfstools mtools fdisk e2fsprogs fakeroot clang lld pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev
+            dosfstools mtools fdisk e2fsprogs fakeroot clang lld pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev
           mkdir -p logs artifacts
           df -h .
 
@@ -133,7 +138,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: toolchain-prebuilt
-          key: ckb01-prebuilt-toolchain-qualcommax-ipq807x-gcc-14.4.0
+          key: ckb01-prebuilt-toolchain-qualcommax-ipq807x-gcc-15.3.0
 
       - name: Initialize prebuilt OpenWrt toolchain
         run: |
@@ -163,7 +168,7 @@ jobs:
           assert 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' not in lines
           assert 'CONFIG_CCACHE=y' in lines, 'OpenWrt compiler cache is not enabled'
           assert 'CONFIG_EXTERNAL_TOOLCHAIN=y' in lines, 'OpenWrt external toolchain is not enabled'
-          assert 'CONFIG_EXTERNAL_GCC_VERSION="14.4.0"' in lines, 'External GCC version mismatch'
+          assert 'CONFIG_EXTERNAL_GCC_VERSION="15.3.0"' in lines, 'External GCC version mismatch'
           assert 'CONFIG_EXTERNAL_TOOLCHAIN_LIBC_USE_MUSL=y' in lines, 'External toolchain musl libc not enabled'
           ccache_dir = next((line for line in lines if line.startswith('CONFIG_CCACHE_DIR=')), None)
           assert ccache_dir in (None, 'CONFIG_CCACHE_DIR=""'), ccache_dir
@@ -174,7 +179,8 @@ jobs:
                          'PACKAGE_wireless-regdb', 'PACKAGE_ckb01-modem', 'PACKAGE_qmi-utils',
                          'PACKAGE_kmod-rmnet', 'PACKAGE_kmod-qrtr-mhi', 'PACKAGE_kmod-mhi-net',
                          'LIBQMI_WITH_QRTR_GLIB', 'LIBQMI_COLLECTION_FULL',
-                         'PACKAGE_libffi'):
+                         'PACKAGE_libffi', 'PACKAGE_luci-proto-modemmanager',
+                         'PACKAGE_modemmanager', 'PACKAGE_modemmanager-rpcd'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
           for symbol in ('PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI'):
               assert f'CONFIG_{symbol}=y' not in lines, f'Unexpected {symbol}'
@@ -185,6 +191,10 @@ jobs:
           {
             echo "Builder: $GITHUB_SHA"
             echo "Source: $UPSTREAM_REPO@$UPSTREAM_SHA"
+            echo "OpenWrt main: $OPENWRT_MAIN_SHA"
+            echo "NSS source: $NSS_SOURCE_SHA"
+            cat openwrt/target/linux/generic/kernel-6.18
+            cat openwrt/feeds.conf
             for feed in openwrt/feeds/*; do
               if [ -d "$feed/.git" ] || [ -f "$feed/.git" ]; then
                 echo "Feed $(basename "$feed"): $(git -C "$feed" rev-parse HEAD)"
@@ -408,7 +418,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ckb01-usb-image-${{ github.sha }}
+          name: ckb01-router-image-${{ github.sha }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 30

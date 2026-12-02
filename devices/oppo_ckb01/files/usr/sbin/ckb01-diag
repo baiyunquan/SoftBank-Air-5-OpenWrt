@@ -20,6 +20,7 @@ capture memory cat /proc/meminfo
 capture partitions cat /proc/mtd
 capture pci lspci -nnk
 capture modem-discovery ckb01-modem discover
+capture led-policy cat /tmp/ckb01-leds/status
 capture mhi-diagnostics ckb01-mhi-debug snapshot "$work/mhi-snapshot"
 capture oem-management ckb01-oem status
 capture diag-route-local sh -c 'cat /tmp/ckb01-diag-efs.status /tmp/ckb01-diag-efs.last; ls -l /sys/class/wwan/*qcdm*'

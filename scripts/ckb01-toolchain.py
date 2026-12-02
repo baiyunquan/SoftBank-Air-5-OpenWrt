@@ -11,6 +11,7 @@ This script manages the official OpenWrt snapshot prebuilt toolchain:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -21,8 +22,10 @@ from pathlib import Path
 
 DEFAULT_TOOLCHAIN_URL = (
     "https://downloads.openwrt.org/snapshots/targets/qualcommax/ipq807x/"
-    "openwrt-toolchain-qualcommax-ipq807x_gcc-14.4.0_musl.Linux-x86_64.tar.zst"
+    "openwrt-toolchain-qualcommax-ipq807x_gcc-15.3.0_musl.Linux-x86_64.tar.zst"
 )
+
+DEFAULT_TOOLCHAIN_SHA256 = "a6f38ed33de9b4aed2eaea36ceabb7e7f6636007e2926dd4f682c1c986382c6a"
 
 DEFAULT_DEST_DIR = "toolchain-prebuilt"
 
@@ -94,6 +97,12 @@ def download_and_extract(
     with urllib.request.urlopen(req) as resp, open(archive_path, "wb") as out_file:
         shutil.copyfileobj(resp, out_file)
 
+    if url == DEFAULT_TOOLCHAIN_URL:
+        digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+        if digest != DEFAULT_TOOLCHAIN_SHA256:
+            archive_path.unlink(missing_ok=True)
+            raise RuntimeError(f"Toolchain SHA256 mismatch: {digest}")
+
     if verbose:
         print(f"[toolchain] Unpacking {archive_path.name} with tar --zstd ...", file=sys.stderr)
 
@@ -124,7 +133,7 @@ def parse_toolchain_info(toolchain_root: Path) -> dict[str, str]:
                 info[key.strip()] = val.strip()
 
     info.setdefault("TARGET_CROSS", "aarch64-openwrt-linux-musl-")
-    info.setdefault("GCC_VERSION", "14.4.0")
+    info.setdefault("GCC_VERSION", "15.3.0")
     info.setdefault("LIBC_TYPE", "musl")
     return info
 

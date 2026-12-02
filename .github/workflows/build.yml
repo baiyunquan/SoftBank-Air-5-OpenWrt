@@ -14,10 +14,7 @@ on:
       - 'scripts/prepare-build.sh'
       - '.github/workflows/build.yml'
       - '.github/workflows/build-flavour.yml'
-  # Once a day, and only when a source moved: a full build of every group costs
-  # 500 to 1500 runner minutes, and auto-updating routers take one release a day.
-  schedule:
-    - cron: "0 1 * * *"
+  # CKB01 fork: build only on demand or matching pushes; no upstream fleet schedule.
 
 permissions:
   contents: write
