@@ -18,6 +18,8 @@ REQUIRED = [
     "sbin/init", "sbin/netifd", "usr/sbin/dropbear", "www/cgi-bin/luci",
     "usr/sbin/ckb01-diag", "usr/sbin/ckb01-art-backup",
     "etc/uci-defaults/99-ckb01-network",
+    "usr/sbin/ckb01-leds", "lib/functions/ckb01-leds.sh",
+    "etc/init.d/ckb01-leds", "etc/rc.d/S98ckb01-leds",
     "lib/modules/6.18/mhi_pci_generic.ko",
     "lib/modules/6.18/mhi_wwan_ctrl.ko",
 ]
@@ -60,7 +62,8 @@ class Ckb01FitTests(unittest.TestCase):
 
     def make_fit(self, *, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
-                 compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False):
+                 compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
+                 wrong_status_led=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -131,12 +134,21 @@ class Ckb01FitTests(unittest.TestCase):
         self.payload = gzip.compress(image, mtime=0)
         (self.work / "kernel.gz").write_bytes(self.payload)
         phy = "phy9" if swapped_phy else "phy8"
+        led_map = [("wifi-green", "green:wlan", 3), ("sim-red", "red:sim", 11),
+                   ("sim-green", "green:sim", 14), ("status-green", "green:status", 43 if wrong_status_led else 16),
+                   ("mobile-red", "red:mobile", 42), ("mobile-green", "green:mobile", 43),
+                   ("mobile-blue", "blue:mobile", 18), ("signal1-blue", "blue:signal1", 0),
+                   ("signal2-blue", "blue:signal2", 19), ("signal3-blue", "blue:signal3", 20),
+                   ("signal-red", "red:signal", 51)]
+        leds = "\n".join(f'{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
+                         for name, label, pin in led_map)
         (self.work / "board.dts").write_text(f'''/dts-v1/;
 / {{
     model = "OPPO CKB01 (SoftBank Air 5)";
     compatible = "{board}", "qcom,ipq8074";
     #address-cells = <2>; #size-cells = <2>;
     qcom,board-id = <8 0>;
+    leds {{ compatible = "gpio-leds"; {leds} }};
     memory@40000000 {{ device_type = "memory"; reg = <0 0x40000000 0 0x20000000>; }};
     reserved-memory {{
         #address-cells = <2>; #size-cells = <2>; ranges;
@@ -146,6 +158,7 @@ class Ckb01FitTests(unittest.TestCase):
     }};
     soc@0 {{
         #address-cells = <1>; #size-cells = <1>; ranges;
+        tlmm: pinctrl@1000000 {{ reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>; }};
         interrupt-controller@b000000 {{
             #address-cells = <1>; #size-cells = <1>;
             ranges = <0 0xb00a000 0xffd>;
@@ -223,6 +236,12 @@ class Ckb01FitTests(unittest.TestCase):
         result = self.package()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("GICv2m", result.stderr)
+
+    def test_status_led_cannot_reuse_the_mobile_green_gpio(self):
+        self.make_fit(wrong_status_led=True)
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("GPIO16", result.stderr)
 
     def test_valid_image_has_identical_usb_alias_and_boot_configurations(self):
         self.make_fit()

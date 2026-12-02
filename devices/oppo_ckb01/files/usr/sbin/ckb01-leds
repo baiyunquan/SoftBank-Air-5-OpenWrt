@@ -1,0 +1,97 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only QMI sampler; all writes are confined to OEM-confirmed LED GPIOs.
+. /lib/functions/ckb01-leds.sh
+led_sys=/sys
+state=/tmp/ckb01-leds
+interval=15
+mode=${1:-daemon}
+case "$mode" in daemon|once) ;; *) echo 'usage: ckb01-leds [daemon|once]' >&2; exit 64 ;; esac
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = oppo,ckb01 ] || exit 0
+mkdir -p "$state"
+if ! mkdir "$state/lock" 2>/dev/null; then
+	owner=$(cat "$state/lock/pid" 2>/dev/null)
+	case "$owner" in
+		''|*[!0-9]*) ;;
+		*) if kill -0 "$owner" 2>/dev/null &&
+			tr '\000' '\n' <"/proc/$owner/cmdline" | grep -qx /usr/sbin/ckb01-leds; then
+				echo 'LED controller already running' >&2; exit 75
+			fi ;;
+	esac
+	rm -f "$state/lock/pid"
+	rmdir "$state/lock" 2>/dev/null || exit 75
+	mkdir "$state/lock" || exit 75
+fi
+echo "$$" >"$state/lock/pid"
+cleanup() { rm -f "$state/lock/pid"; rmdir "$state/lock" 2>/dev/null || :; }
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
+comm=0 bars=0 mobile=red registration=unknown technology=unknown rsrp=unknown
+last_sample=0 blink=0 previous=
+
+query() {
+	/usr/libexec/timeout-coreutils -k 1 5 qmicli -d "$control" -p "$1"
+}
+
+sample() {
+	local discovery control signal lte nr
+	# A fresh DMS response is required every interval; a device node or
+	# cached ModemManager object alone does not prove live MHI transport.
+	comm=0 bars=0 mobile=red registration=unknown technology=unknown rsrp=unknown
+	[ ! -e /tmp/ckb01-edl-active ] || return
+	discovery=$(ckb01-modem discover 2>"$state/discover.err") || return
+	control=$(printf '%s' "$discovery" | jsonfilter -e '@.control')
+	case "$control" in /dev/wwan*qmi*) ;; *) return ;; esac
+	query --dms-get-revision >"$state/dms.txt" 2>&1 || return
+	grep -q 'Revision:' "$state/dms.txt" || return
+	comm=1
+	query --nas-get-serving-system >"$state/serving.txt" 2>&1 || return
+	registration=$(sed -n "s/.*Registration state: '\([^']*\)'.*/\1/p" "$state/serving.txt")
+	[ "$registration" = registered ] || return
+	query --nas-get-signal-info >"$state/signal.txt" 2>&1 || return
+	signal=$(ckb01_led_parse_signal "$state/signal.txt")
+	lte=$(printf '%s\n' "$signal" | awk '$1=="lte" { print $2; exit }')
+	nr=$(printf '%s\n' "$signal" | awk '$1=="nr" { print $2; exit }')
+	# Require an active NR interface as well as NR RSRP. The supported or
+	# configured band list, or NR availability, is not a 5G connection.
+	if [ -n "$nr" ] && query --nas-get-rf-band-info >"$state/rf.txt" 2>&1 &&
+		grep -Eq "'5gnr'|'5g-nr'" "$state/rf.txt"; then technology=nr; rsrp=$nr
+	elif grep -q "'lte'" "$state/serving.txt" && [ -n "$lte" ]; then technology=lte; rsrp=$lte
+	fi
+	set -- $(ckb01_led_signal "$registration" "$technology" "$rsrp")
+	bars=$1; mobile=$2
+}
+
+render() {
+	local lan wifi summary now
+	lan=$(ubus call network.interface.lan status 2>/dev/null | jsonfilter -e '@.up')
+	[ "$lan" = true ] && lan=1 || lan=0
+	# Check real hostapd AP objects; disabled or failed radios give no light.
+	wifi=0
+	for ap in $(ubus list 'hostapd.*' 2>/dev/null); do
+		[ "$(ubus call "$ap" get_status 2>/dev/null | jsonfilter -e '@.status')" = ENABLED ] || continue
+		wifi=1; break
+	done
+	now=$(cut -d. -f1 /proc/uptime)
+	summary="communication=$comm registration=$registration technology=$technology rsrp=$rsrp bars=$bars mobile=$mobile lan=$lan wifi=$wifi"
+	if [ "$summary" != "$previous" ] || [ "$lan" = 0 ]; then
+		ckb01_led_render "$bars" "$mobile" "$comm" "$lan" "$wifi" "$blink"
+	fi
+	printf 'uptime=%s\n%s\n' "$now" "$summary" >"$state/status.new"
+	mv "$state/status.new" "$state/status"
+	if [ "$summary" != "$previous" ]; then logger -t ckb01-leds "$summary"; previous=$summary; fi
+}
+
+# Immediately clear inherited bootloader signal bars before discovery.
+ckb01_led_render 0 red 0 0 0 1
+while :; do
+	now=$(cut -d. -f1 /proc/uptime)
+	if [ "$last_sample" = 0 ] || [ "$((now - last_sample))" -ge "$interval" ]; then
+		sample
+		last_sample=$(cut -d. -f1 /proc/uptime)
+	fi
+	render
+	[ "$mode" != once ] || break
+	blink=$((1 - blink))
+	sleep 1
+done
