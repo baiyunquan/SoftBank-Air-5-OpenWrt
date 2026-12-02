@@ -2,6 +2,22 @@ name: Build Air 5 OpenWrt
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'GitHub Release?'
+        type: boolean
+        required: false
+        default: false
+      release_tag:
+        description: 'Release sign（default: ckb01-date-shortSHA）'
+        type: string
+        required: false
+        default: ''
+      prerelease:
+        description: 'Pre-Release Version?'
+        type: boolean
+        required: false
+        default: true
   push:
     branches: [master]
     paths:
@@ -26,7 +42,7 @@ on:
       - 'docs/CKB01_WIFI_PORTING.md'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ckb01-usb-${{ github.ref }}
@@ -444,3 +460,37 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
           compression-level: 0
+      - name: Publish CKB01 build to GitHub Release
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish_release &&
+          steps.compile.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-ckb01-$(date -u +%Y%m%d)-${GITHUB_SHA::7}}"
+          mapfile -t release_files < <(find artifacts -maxdepth 1 -type f | sort)
+          if [[ ${#release_files[@]} -eq 0 ]]; then
+            echo "::error::artifacts/ 目录下没有可发布的编译产物"
+            exit 1
+          fi
+
+          prerelease_flag=()
+          if [[ "$INPUT_PRERELEASE" == "true" ]]; then
+            prerelease_flag=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，覆盖上传最新产物..."
+            gh release upload "$TAG" "${release_files[@]}" --clobber
+          else
+            echo "创建新 Release: $TAG"
+            gh release create "$TAG" "${release_files[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "OPPO CKB01 OpenWrt ($TAG)" \
+              --notes "Built from \`${GITHUB_SHA}\` (OpenWrt \`${UPSTREAM_SHA}\`)." \
+              "${prerelease_flag[@]}"
+          fi
