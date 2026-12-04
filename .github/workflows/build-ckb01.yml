@@ -485,12 +485,15 @@ jobs:
             prerelease_flag=(--prerelease)
           fi
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # The workspace root is not a Git checkout: builder lives in builder/.
+          # Select the release repository explicitly for every gh operation.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG 已存在，覆盖上传最新产物..."
-            gh release upload "$TAG" "${release_files[@]}" --clobber
+            gh release upload "$TAG" "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
             echo "创建新 Release: $TAG"
             gh release create "$TAG" "${release_files[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "OPPO CKB01 OpenWrt ($TAG)" \
               --notes "Built from \`${GITHUB_SHA}\` (OpenWrt \`${UPSTREAM_SHA}\`)." \
