@@ -474,11 +474,48 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-ckb01-$(date -u +%Y%m%d)-${GITHUB_SHA::7}}"
-          mapfile -t release_files < <(find artifacts -maxdepth 1 -type f | sort)
-          if [[ ${#release_files[@]} -eq 0 ]]; then
-            echo "::error::artifacts/ 目录下没有可发布的编译产物"
+          release_dir=$(mktemp -d "$RUNNER_TEMP/ckb01-release.XXXXXX")
+          image_name=air5-ckb01-usb.img.gz
+          fit_name=openwrt-qualcommax-ipq807x-oppo_ckb01-initramfs-uImage.itb
+          fit_validation='passed; using the packaged CKB01 initramfs FIT.'
+
+          if [[ ! -s "artifacts/$image_name" ]]; then
+            echo "::error::Required release image is missing: artifacts/$image_name"
             exit 1
           fi
+          cp "artifacts/$image_name" "$release_dir/$image_name"
+
+          if [[ -s "artifacts/$fit_name" ]]; then
+            cp "artifacts/$fit_name" "$release_dir/$fit_name"
+          elif [[ -s artifacts/uimage-initramfs.itb ]]; then
+            # Keep release contents stable when advisory FIT validation fails.
+            # The raw FIT remains in the Actions artifact exactly as before.
+            cp artifacts/uimage-initramfs.itb "$release_dir/$fit_name"
+            fit_validation='warning: semantic FIT validation did not produce the packaged file; publishing the compiled raw initramfs FIT fallback.'
+            echo '::warning title=CKB01 Release FIT fallback::Publishing the compiled raw initramfs FIT under the canonical filename; review the FIT validation warning before flashing.'
+          else
+            echo "::error::Required release FIT is missing: artifacts/$fit_name and artifacts/uimage-initramfs.itb"
+            exit 1
+          fi
+
+          release_files=("$release_dir/$image_name" "$release_dir/$fit_name")
+          if [[ ${#release_files[@]} -ne 2 ]]; then
+            echo "::error::Expected exactly two release files, found ${#release_files[@]}"
+            exit 1
+          fi
+
+          notes_file="$release_dir/release-notes.md"
+          cat > "$notes_file" <<EOF
+          Built from builder commit \`$GITHUB_SHA\` (OpenWrt source \`$UPSTREAM_SHA\`).
+
+          ## Files
+
+          - \`$image_name\`: compressed complete USB disk image; decompress before writing to the whole USB drive.
+          - \`$fit_name\`: standalone initramfs FIT for RAM boot/recovery.
+
+          FIT validation: $fit_validation
+          Hardware validation: USB autoboot and full device functionality remain subject to on-device testing.
+          EOF
 
           prerelease_flag=()
           if [[ "$INPUT_PRERELEASE" == "true" ]]; then
@@ -488,14 +525,33 @@ jobs:
           # The workspace root is not a Git checkout: builder lives in builder/.
           # Select the release repository explicitly for every gh operation.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在，覆盖上传最新产物..."
+            echo "Release $TAG 已存在，删除白名单外附件并覆盖两个指定文件..."
+            while IFS= read -r existing_asset; do
+              case "$existing_asset" in
+                "$image_name"|"$fit_name") ;;
+                *) gh release delete-asset "$TAG" "$existing_asset" --repo "$GITHUB_REPOSITORY" --yes ;;
+              esac
+            done < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
             gh release upload "$TAG" "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "OPPO CKB01 OpenWrt ($TAG)" --notes-file "$notes_file" \
+              --prerelease="$INPUT_PRERELEASE"
           else
             echo "创建新 Release: $TAG"
             gh release create "$TAG" "${release_files[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "OPPO CKB01 OpenWrt ($TAG)" \
-              --notes "Built from \`${GITHUB_SHA}\` (OpenWrt \`${UPSTREAM_SHA}\`)." \
+              --notes-file "$notes_file" \
               "${prerelease_flag[@]}"
+          fi
+
+          mapfile -t published_assets < <(
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort
+          )
+          expected_assets=("$fit_name" "$image_name")
+          mapfile -t expected_assets < <(printf '%s\n' "${expected_assets[@]}" | sort)
+          if [[ "${published_assets[*]}" != "${expected_assets[*]}" ]]; then
+            printf '::error::Release %s has unexpected asset list:\n%s\n' "$TAG" "${published_assets[*]}"
+            exit 1
           fi
