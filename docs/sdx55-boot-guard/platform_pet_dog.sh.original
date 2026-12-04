@@ -1,0 +1,18 @@
+#! /bin/sh
+if [ -e /etc/appstart.sh ]; then
+	i=0
+	# set bark time 25000ms bite time 29000ms
+	devmem 0x17817010 32 0xC7FB5
+	devmem 0x17817014 32 0xE7FA9
+	# enable watchdog
+	devmem 0x17817008 32 0x3
+	# reset watchdog
+	devmem 0x17817004 32 0x1
+	# pet dog about 120s
+	while [ $i -le 120 ]
+	do
+		devmem 0x17817004 32 0x1
+		sleep 5s
+		i=$(($i+5))
+	done
+fi

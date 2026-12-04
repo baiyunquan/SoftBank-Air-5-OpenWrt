@@ -10,7 +10,7 @@
 - 输出：CKB01 initramfs ITB，以及带 `AIR5BOOT` / `AIR5ROOT` 的完整 USB IMG 和压缩包。
 - FIT、initramfs、USB 和 preflight 检查失败仅报告警告；继续上传可用原始 ITB、IMG 和日志。真正的编译失败单独报告。
 
-## 当前适配
+## 当前Pre-Release版本适配
 
 - LAN1 为 DHCP WAN，LAN2 与双频 Wi-Fi 接入 LAN，管理地址 `192.168.5.1`。
 - 本机 ART 校准、普通 ath11k 双频 AP、前面板 LED 状态管理。
