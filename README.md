@@ -1,5 +1,7 @@
 # SoftBank Air 5 / OPPO CKB01 OpenWrt
 
+[日本語版 README](README_JP.md)
+
 本仓库维护 Air 5 的 USB 启动 OpenWrt，由于没有签名工具和修改SDX55内部NAND的方法，当前仍从USB引导启动。
 
 
@@ -25,12 +27,13 @@
 
 ## 如何使用？
 
-- 刷入Release的最新img,按照[USB 启动与镜像](docs/USB_BRINGUP.md)启动，也可以使用[串口启动](docs/SERIAL_BOOT.md)自动程序。
+- 刷入Release的最新img,按照[USB 启动与镜像](docs/USB_BringUp.md)启动，也可以使用[串口启动](docs/SERIAL_BOOT.md)自动程序。
 
 ## 文档
 
 - [Wi-Fi 与 ART](docs/CKB01_WIFI_PORTING.md)
 - [SDX55 适配](docs/CKB01_SDX55_PORTING.md)
+- SDX55 看门狗与 USB 调试守护实验：[中文](docs/sdx55-boot-guard/README.md) · [日本語](docs/sdx55-boot-guard/README_JP.md)
 - [MHI 配置与 MSI](docs/CKB01_MHI_MAINLINE.md)
 - [PCIe DIAG / EFS](docs/CKB01_DIAG_EFS.md)
 - [OEM / ADB 管理](docs/CKB01_OEM_MANAGEMENT.md)
