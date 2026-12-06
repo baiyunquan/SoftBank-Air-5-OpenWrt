@@ -16,6 +16,7 @@ import tempfile
 
 
 IMAGE_NAME = "air5-ckb01-usb-default-v2.img"
+DEFAULT_CI_IMAGE_NAME = "air5-ckb01-usb-default.img"
 IMAGE_BYTES = 256 * 1024 * 1024
 SECTOR_BYTES = 512
 BOOT_FILE = "uImage-initramfs.itb"
@@ -108,6 +109,87 @@ def verify_volume(image, fit, work):
     return check.strip(), clusters
 
 
+def build_superfloppy_volume(image, fit):
+    """Create a 256 MiB whole-disk FAT16 Superfloppy volume at LBA 0."""
+    with image.open("wb") as stream:
+        stream.truncate(IMAGE_BYTES)
+    command("mkfs.fat", "--mbr=n", "-h", "0", "-g", "16/32", "-F", "16",
+            "-S", SECTOR_BYTES, "-s", "8", "-i", "434b4232", "-n", "AIR5BOOT",
+            image, IMAGE_BYTES // 1024)
+    command("mcopy", "-i", image, fit, f"::/{BOOT_FILE}")
+
+
+def package_standalone(fit, output, image_name=DEFAULT_CI_IMAGE_NAME):
+    """Package a Superfloppy FAT16 temporary-boot image without external provenance."""
+    require(fit.is_file() and 0 < fit.stat().st_size < IMAGE_BYTES - 4 * 1024 * 1024,
+            "source FIT is missing, empty or too large for the 256 MiB FAT16 volume")
+    with fit.open("rb") as stream:
+        require(stream.read(4) == b"\xd0\x0d\xfe\xed", "source is not a FIT/FDT")
+    for tool in ("mkfs.fat", "fsck.fat", "mcopy", "mdir"):
+        require(shutil.which(tool), f"missing packaging dependency: {tool}")
+
+    output.mkdir(parents=True, exist_ok=True)
+    image_path = output / image_name
+    image_gz_name = f"{image_name}.gz"
+    image_gz_path = output / image_gz_name
+    require(not image_path.exists(), f"refusing to overwrite {image_path}")
+    require(not image_gz_path.exists(), f"refusing to overwrite {image_gz_path}")
+
+    with tempfile.TemporaryDirectory(prefix=".ckb01-default-", dir=output) as temporary:
+        work = Path(temporary)
+        candidate = work / image_name
+        build_superfloppy_volume(candidate, fit)
+        fit_digest = sha256(fit)
+        image_digest = sha256(candidate)
+
+        try:
+            filesystem_check, clusters = verify_volume(candidate, fit, work)
+            report = {
+                "image": image_name,
+                "image_bytes": IMAGE_BYTES,
+                "image_sha256": image_digest,
+                "layout": "whole-device FAT16 Superfloppy, BPB at LBA 0, no MBR/GPT partition entries",
+                "sector_bytes": SECTOR_BYTES,
+                "cluster_bytes": 4096,
+                "data_clusters": clusters,
+                "hidden_sectors": 0,
+                "root_file": BOOT_FILE,
+                "fit_sha256": fit_digest,
+                "fit_readback": "byte-for-byte identical to the source FIT",
+                "filesystem_check": filesystem_check,
+                "boot_method": "Stock U-Boot whole-disk FAT16 (usb 0:0) temporary RAM bring-up without serial",
+                "persistence": "RAM root only (no MBR partition 2 AIR5ROOT); configure hook_image or replace SDX55 ITB after booting",
+                "validation": "passed",
+            }
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            # Retain the raw Superfloppy IMG/GZ for diagnostic upload if verification fails.
+            report = {
+                "image": image_name,
+                "image_bytes": candidate.stat().st_size,
+                "image_sha256": image_digest,
+                "fit_sha256": fit_digest,
+                "validation": "failed",
+                "validation_error": str(error),
+                "persistence": "RAM root only",
+            }
+            print(f"::warning title=CKB01 stock-boot USB validation::{error}; retaining raw IMG")
+
+        candidate_gz = work / image_gz_name
+        with candidate.open("rb") as f_in, gzip.open(candidate_gz, "wb", compresslevel=9) as f_out:
+            shutil.copyfileobj(f_in, f_out, 1024 * 1024)
+
+        report["compressed_image"] = image_gz_name
+        report["compressed_bytes"] = candidate_gz.stat().st_size
+        report["compressed_sha256"] = sha256(candidate_gz)
+
+        candidate.rename(image_path)
+        candidate_gz.rename(image_gz_path)
+
+    (output / "usb-default-image-report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+    return report
+
+
 def package(fit, provenance_path, output):
     provenance = json.loads(provenance_path.read_text())
     require(provenance["source_run_conclusion"] == "success", "source firmware run was not successful")
@@ -123,12 +205,7 @@ def package(fit, provenance_path, output):
         work = Path(temporary)
         paths, fit_report = verify_existing_fit(fit, provenance["initramfs_sha256"], work)
         image = work / IMAGE_NAME
-        with image.open("wb") as stream:
-            stream.truncate(IMAGE_BYTES)
-        command("mkfs.fat", "--mbr=n", "-h", "0", "-g", "16/32", "-F", "16",
-                "-S", SECTOR_BYTES, "-s", "8", "-i", "434b4232", "-n", "AIR5BOOT",
-                image, IMAGE_BYTES // 1024)
-        command("mcopy", "-i", image, fit, f"::/{BOOT_FILE}")
+        build_superfloppy_volume(image, fit)
         filesystem_check, clusters = verify_volume(image, fit, work)
         report = {
             "image": IMAGE_NAME,
@@ -170,11 +247,17 @@ def package(fit, provenance_path, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fit", type=Path)
-    parser.add_argument("--provenance", type=Path, required=True)
+    parser.add_argument("--provenance", type=Path, default=None)
+    parser.add_argument("--image-name", default=DEFAULT_CI_IMAGE_NAME)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
-        package(args.fit.resolve(), args.provenance.resolve(), args.output.resolve())
+        if args.provenance:
+            package(args.fit.resolve(), args.provenance.resolve(), args.output.resolve())
+        else:
+            report = package_standalone(args.fit.resolve(), args.output.resolve(), image_name=args.image_name)
+            if report.get("validation") == "failed":
+                parser.exit(1, "CKB01 stock-boot USB verification failed; raw IMG/GZ and report retained for upload\n")
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"CKB01 default-boot packaging failed: {error}\n")
 

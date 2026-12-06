@@ -1,0 +1,22 @@
+#!/bin/sh
+# Configure /etc/fw_env.config for U-Boot's 0:APPSBLENV SPI NOR partition.
+. /lib/functions/system.sh
+
+[ "$(board_name)" = "oppo,ckb01" ] || exit 0
+[ -s /etc/fw_env.config ] && exit 0
+
+env_dev=""
+for label in '0:appsblenv' '0:APPSBLENV' APPSBLENV appsblenv; do
+	env_dev=$(find_mtd_chardev "$label")
+	[ -n "$env_dev" ] && break
+done
+
+[ -n "$env_dev" ] && [ -c "$env_dev" ] || exit 0
+
+mtd_name=${env_dev##*/}
+size=$(cat "/sys/class/mtd/$mtd_name/size" 2>/dev/null || echo 0)
+erasesize=$(cat "/sys/class/mtd/$mtd_name/erasesize" 2>/dev/null || echo 0)
+[ "$size" = "65536" ] && [ "$erasesize" = "65536" ] || exit 0
+
+printf '%s\t0x0\t0x10000\t0x10000\n' "$env_dev" >/etc/fw_env.config
+exit 0

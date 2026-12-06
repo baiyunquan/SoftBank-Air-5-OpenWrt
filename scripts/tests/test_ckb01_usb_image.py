@@ -4,6 +4,7 @@
 import importlib.util
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,11 @@ class Ckb01UsbImageTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("ckb01_usb_image", cls.script_path)
         cls.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.module)
+
+        cls.default_script_path = Path(__file__).resolve().parents[1] / "ckb01-usb-default-image.py"
+        spec_default = importlib.util.spec_from_file_location("ckb01_usb_default_image", cls.default_script_path)
+        cls.default_module = importlib.util.module_from_spec(spec_default)
+        spec_default.loader.exec_module(cls.default_module)
 
     def test_dual_partition_generation(self):
         with tempfile.TemporaryDirectory() as td:
@@ -49,6 +55,35 @@ class Ckb01UsbImageTests(unittest.TestCase):
 
             self.assertEqual(img_file.stat().st_size, self.module.IMAGE_BYTES_DUAL)
             self.assertGreater(img_gz_file.stat().st_size, 0)
+
+    def test_superfloppy_default_generation(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            fit_file = work / "mock.itb"
+            with fit_file.open("wb") as f:
+                f.write(b"\xd0\x0d\xfe\xed" + b"\x00" * 1024)
+
+            out_dir = work / "out"
+            report = self.default_module.package_standalone(fit_file, out_dir)
+            self.assertEqual(report.get("validation"), "passed")
+
+            img_file = out_dir / "air5-ckb01-usb-default.img"
+            img_gz_file = out_dir / "air5-ckb01-usb-default.img.gz"
+            report_file = out_dir / "usb-default-image-report.json"
+
+            self.assertTrue(img_file.is_file())
+            self.assertTrue(img_gz_file.is_file())
+            self.assertTrue(report_file.is_file())
+            self.assertEqual(img_file.stat().st_size, 256 * 1024 * 1024)
+            self.assertGreater(img_gz_file.stat().st_size, 0)
+
+            with img_file.open("rb") as f:
+                lba0 = f.read(512)
+            self.assertEqual(struct.unpack_from("<H", lba0, 11)[0], 512)
+            self.assertEqual(struct.unpack_from("<I", lba0, 28)[0], 0)
+            self.assertEqual(lba0[54:62], b"FAT16   ")
+            self.assertEqual(lba0[446:510], bytes(64))
+            self.assertEqual(lba0[510:512], b"\x55\xaa")
 
 
 if __name__ == "__main__":

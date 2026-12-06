@@ -31,6 +31,7 @@ on:
       - 'docs/CKB01_OEM_MANAGEMENT.md'
       - 'scripts/ckb01-fit.py'
       - 'scripts/ckb01-usb-image.py'
+      - 'scripts/ckb01-usb-default-image.py'
       - 'scripts/ckb01-bdf.py'
       - 'scripts/ckb01-oem-bundle.py'
       - 'scripts/ckb01-toolchain.py'
@@ -434,6 +435,45 @@ jobs:
           echo '::warning title=CKB01 USB packaging step::The USB image step encountered an unexpected error; available ITB and metadata will still be uploaded.'
           echo '- USB packaging step had an unexpected error; available ITB and metadata upload is still enabled.' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build and verify stock-boot temporary USB disk image
+        id: usb_default_package
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          if [[ ! -s artifacts/uimage-initramfs.itb ]]; then
+            echo '::warning title=CKB01 temporary USB image skipped::No FIT is available; build metadata and logs will still be uploaded.'
+            exit 0
+          fi
+          if python3 builder/scripts/ckb01-usb-default-image.py artifacts/uimage-initramfs.itb \
+            --output artifacts 2>&1 | tee logs/usb-default-image-validation.log; then
+            echo 'Temporary stock-boot USB image validation passed.'
+          else
+            validation_status=${PIPESTATUS[0]}
+            echo "::warning title=CKB01 temporary USB image validation::Temporary stock-boot USB image checks failed (exit ${validation_status}); available raw images and metadata will still be uploaded. See usb-default-image-validation.log."
+            echo "- Temporary stock-boot USB image validation failed with exit ${validation_status}; available raw images and metadata will still be uploaded." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+            | sort -z | xargs -0 sha256sum) > logs/artifact-sha256sums
+          cp logs/artifact-sha256sums artifacts/sha256sums
+          {
+            echo '## Temporary stock-boot USB disk image (no serial / no MBR)'
+            # shellcheck disable=SC2016
+            echo '- Decompress `air5-ckb01-usb-default.img.gz` and write `air5-ckb01-usb-default.img` with `dd` to the whole USB drive (`/dev/sdX`), not a partition.'
+            echo '- Whole-disk FAT16 Superfloppy (LBA 0 BPB, 512B sector, Hidden Sectors = 0, zeroed MBR/GPT slots 0x1be..0x1fd) with `/uImage-initramfs.itb` at root.'
+            echo '- RAM root only; intended for first-time bring-up without serial to configure `hook_image` in SPI `0:appsblenv` and/or install ITB to SDX55.'
+            if [[ -f artifacts/usb-default-image-report.json ]]; then
+              cat artifacts/usb-default-image-report.json
+            else
+              echo '- Temporary USB image report unavailable; available FIT and metadata are uploaded.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report temporary USB packaging step warning
+        if: steps.usb_default_package.outcome == 'failure'
+        run: |
+          echo '::warning title=CKB01 temporary USB packaging step::The temporary USB image step encountered an unexpected error; available ITB, boot+root IMG and metadata will still be uploaded.'
+          echo '- Temporary USB packaging step had an unexpected error; available ITB, boot+root IMG and metadata upload is still enabled.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload CKB01 USB image and metadata
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -478,6 +518,7 @@ jobs:
           TAG="${INPUT_TAG:-ckb01-$(date -u +%Y%m%d)-${GITHUB_SHA::7}}"
           release_dir=$(mktemp -d "$RUNNER_TEMP/ckb01-release.XXXXXX")
           image_name=air5-ckb01-usb.img.gz
+          default_image_name=air5-ckb01-usb-default.img.gz
           fit_name=openwrt-qualcommax-ipq807x-oppo_ckb01-initramfs-uImage.itb
           fit_validation='passed; using the packaged CKB01 initramfs FIT.'
 
@@ -486,6 +527,12 @@ jobs:
             exit 1
           fi
           cp "artifacts/$image_name" "$release_dir/$image_name"
+
+          if [[ ! -s "artifacts/$default_image_name" ]]; then
+            echo "::error::Required release stock-boot image is missing: artifacts/$default_image_name"
+            exit 1
+          fi
+          cp "artifacts/$default_image_name" "$release_dir/$default_image_name"
 
           if [[ -s "artifacts/$fit_name" ]]; then
             cp "artifacts/$fit_name" "$release_dir/$fit_name"
@@ -500,9 +547,9 @@ jobs:
             exit 1
           fi
 
-          release_files=("$release_dir/$image_name" "$release_dir/$fit_name")
-          if [[ ${#release_files[@]} -ne 2 ]]; then
-            echo "::error::Expected exactly two release files, found ${#release_files[@]}"
+          release_files=("$release_dir/$image_name" "$release_dir/$default_image_name" "$release_dir/$fit_name")
+          if [[ ${#release_files[@]} -ne 3 ]]; then
+            echo "::error::Expected exactly three release files, found ${#release_files[@]}"
             exit 1
           fi
 
@@ -512,8 +559,9 @@ jobs:
 
           ## Files
 
-          - \`$image_name\`: compressed complete USB disk image; decompress before writing to the whole USB drive.
-          - \`$fit_name\`: standalone initramfs FIT for RAM boot/recovery.
+          - \`$image_name\`: compressed persistent dual-partition USB disk image (\`AIR5BOOT\` + \`AIR5ROOT\`); requires \`hook_image=uImage-initramfs.itb\` in U-Boot env (\`0:appsblenv\`). Decompress before writing to the whole USB drive.
+          - \`$default_image_name\`: compressed 256 MiB whole-disk FAT16 Superfloppy temporary RAM-boot USB image (LBA 0 BPB, no MBR/GPT partition table, \`/uImage-initramfs.itb\` at root). Decompress and write directly with \`dd\` to the whole USB drive (\`/dev/sdX\`) for initial stock bring-up without serial; see \`docs/persistence_cn.md\` / \`docs/persistence.md\`.
+          - \`$fit_name\`: standalone initramfs FIT for RAM boot, recovery, or SDX55 internal flash installation.
 
           FIT validation: $fit_validation
           Hardware validation: USB autoboot and full device functionality remain subject to on-device testing.
@@ -527,10 +575,10 @@ jobs:
           # The workspace root is not a Git checkout: builder lives in builder/.
           # Select the release repository explicitly for every gh operation.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在，删除白名单外附件并覆盖两个指定文件..."
+            echo "Release $TAG 已存在，删除白名单外附件并覆盖三个指定文件..."
             while IFS= read -r existing_asset; do
               case "$existing_asset" in
-                "$image_name"|"$fit_name") ;;
+                "$image_name"|"$default_image_name"|"$fit_name") ;;
                 *) gh release delete-asset "$TAG" "$existing_asset" --repo "$GITHUB_REPOSITORY" --yes ;;
               esac
             done < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
@@ -551,7 +599,7 @@ jobs:
           mapfile -t published_assets < <(
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort
           )
-          expected_assets=("$fit_name" "$image_name")
+          expected_assets=("$fit_name" "$image_name" "$default_image_name")
           mapfile -t expected_assets < <(printf '%s\n' "${expected_assets[@]}" | sort)
           if [[ "${published_assets[*]}" != "${expected_assets[*]}" ]]; then
             printf '::error::Release %s has unexpected asset list:\n%s\n' "$TAG" "${published_assets[*]}"
