@@ -1,6 +1,6 @@
 # Air 5 串口入口程序
 
-程序：项目工具目录 [`tools/ckb01_enter_boot.py`](../tools/ckb01_enter_boot.py)。本机已有 pyserial 3.5，当前 Prolific 串口为 `/dev/ttyUSB0`。
+程序：项目工具目录 [`tools/ckb01_enter_boot.py`](../../tools/ckb01_enter_boot.py)。本机已有 pyserial 3.5，当前 Prolific 串口为 `/dev/ttyUSB0`。
 
 ## 执行
 

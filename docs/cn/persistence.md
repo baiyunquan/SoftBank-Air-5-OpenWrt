@@ -1,6 +1,6 @@
 # 免串口临时 USB 启动、SPI 启用 `boot+root` 与 SDX55 无盘备份指南
 
-[日本語](persistence.md) · [返回 README](../README.md)
+[日本語](../jp/persistence.md) · [English](../en/persistence.md) · [返回 README](../../README.md)
 
 2026-12-06，我们将自己的 Actions ITB 通过原厂脚本安装到 SDX55，读回校验后，已实际断电、拔掉 U 盘并成功启动 OpenWrt。本文在原有 SDX55 无盘安装流程基础上，补充**不接串口时如何先用临时启动镜像进入系统，再修改 SPI 环境以支持 `boot+root` 双分区持久根镜像，并同时替换 SDX55 内部原厂 ITB 作为无盘备份**。
 
@@ -8,7 +8,7 @@
 
 ## 一、 第一步：使用免串口临时启动镜像（Superfloppy 整盘 FAT16）
 
-Release 中的 **`air5-ckb01-usb-default.img.gz`**（解压后为 `air5-ckb01-usb-default.img`）由 [ckb01-usb-default-image.py](../scripts/ckb01-usb-default-image.py) 生成，专门用于在**未改 U-Boot、未改 SPI 环境变量、不接串口**的原厂设备上首次引导进入 OpenWrt。
+Release 中的 **`air5-ckb01-usb-default.img.gz`**（解压后为 `air5-ckb01-usb-default.img`）由 [ckb01-usb-default-image.py](../../scripts/ckb01-usb-default-image.py) 生成，专门用于在**未改 U-Boot、未改 SPI 环境变量、不接串口**的原厂设备上首次引导进入 OpenWrt。
 
 ### U 盘格式与刷写要求
 
@@ -100,4 +100,4 @@ sha256sum /tmp/uImage-initramfs.itb
 
 ## 鸣谢
 
-感谢 [Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) 分享 SDX55 原厂更新机制及无盘启动经验，见[原作者说明](https://github.com/Chibiaoiro/openwrt-ckb01/blob/main/docs/persistence.md)。本页及脚本依据我们自己的实机操作与 U-Boot 反汇编分析整理。原先转载文档的许可证声明保留于 [persistence-upstream-LICENSE.txt](persistence-upstream-LICENSE.txt)。
+感谢 [Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) 分享 SDX55 原厂更新机制及无盘启动经验，见[原作者说明](https://github.com/Chibiaoiro/openwrt-ckb01/blob/main/docs/persistence.md)。本页及脚本依据我们自己的实机操作与 U-Boot 反汇编分析整理。原先转载文档的许可证声明保留于 [persistence-upstream-LICENSE.txt](../persistence-upstream-LICENSE.txt)。

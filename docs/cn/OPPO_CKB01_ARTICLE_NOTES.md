@@ -8,8 +8,8 @@
 - 作者站点：大破雑記帳
 - 发布日期：2025-07-31
 - 原文链接：https://memo205.hatenablog.jp/entry/2025/07/31/234645
-- 本地抓取的网页源文件：[OPPO_CKB01_ARTICLE_SOURCE.html](OPPO_CKB01_ARTICLE_SOURCE.html)
-- 本地 Markdown 版本：[OPPO_CKB01_ARTICLE_ORIGINAL.md](OPPO_CKB01_ARTICLE_ORIGINAL.md)
+- 本地抓取的网页源文件：[OPPO_CKB01_ARTICLE_SOURCE.html](../OPPO_CKB01_ARTICLE_SOURCE.html)
+- 本地 Markdown 版本：[OPPO_CKB01_ARTICLE_ORIGINAL.md](../OPPO_CKB01_ARTICLE_ORIGINAL.md)
 
 ## 文章记录的实机信息
 
@@ -55,5 +55,5 @@
 
 ## 与项目内其他分析
 
-- [三套系统与设备树比较](../../SYSTEM_COMPARISON.md)
+- [三套系统与设备树比较](../../../SYSTEM_COMPARISON.md)
 - [CKB01 移植仓库评估](CKB01_PORTING_REVIEW.md)

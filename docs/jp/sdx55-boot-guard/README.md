@@ -1,6 +1,6 @@
 # SDX55 の USB 起動用デバッグ切り替え
 
-※ この日本語版は GPT を使用して翻訳しています。[中国語原文](README.md)
+※ この日本語版は GPT を使用して翻訳しています。[中文](../../cn/sdx55-boot-guard/README.md) | [English](../../en/sdx55-boot-guard/README.md)
 
 > 2026-12-04 の追記。この文書は 2026-10-19 に行った実験の記録です。その後、検証機ではスクリプトを交換しました。12 月 4 日の読み取りでは、現在のスクリプトはマーカーを参照せず、ハードウェアウォッチドッグの制御レジスタは `0` でした。下記の切り替え手順は 10 月版のスクリプトに対するものです。
 
@@ -16,7 +16,7 @@
 
 ## 永続化した変更の内容
 
-純正の `platform_pet_dog.sh` を 1 ファイル変更し、データ領域に `/data/air5-usb-debug-guard.enabled` を切り替えファイルとして追加します。
+純正の `platform_pet_dog.sh` を 1 ファイル変更し（変更版：[`platform_pet_dog.sh`](../../sdx55-boot-guard/platform_pet_dog.sh)）、データ領域に `/data/air5-usb-debug-guard.enabled` を切り替えファイルとして追加します。
 
 - ファイルがない場合は、従来どおり起動時に約 120 秒間ウォッチドッグを更新します。
 - ファイルがある場合は、5 秒ごとの更新を継続し、`service_daemon` を一時停止します。この間、純正サービスの起動監視やハートビート監視による再起動を避けられます。
@@ -27,7 +27,7 @@
 
 変更後のファイルは 631 バイトで、SHA-256 は `83e04df461f1f629b6efc361515e13870c1b7ef60459cc9e243ad28c2d513b7a` です。
 
-`install-on-sdx55.sh` は、作業前に実機の純正ファイルと変更後のファイルの SHA-256 を照合し、シェルの構文も確認します。純正ファイルと監視設定は `/data/air5-usb-guard-backup` に保存します。次に、同一ディレクトリ内でのアトミックなリネームによってスクリプトを置き換え、UBIFS のルートを読み取り専用に戻します。作業後は、インストール状態とファイルの SHA-256 を実機から読み直して確認します。
+[`install-on-sdx55.sh`](../../sdx55-boot-guard/install-on-sdx55.sh) は、作業前に実機の純正ファイルと変更後のファイルの SHA-256 を照合し、シェルの構文も確認します。純正ファイルと監視設定は `/data/air5-usb-guard-backup` に保存します。次に、同一ディレクトリ内でのアトミックなリネームによってスクリプトを置き換え、UBIFS のルートを読み取り専用に戻します。作業後は、インストール状態とファイルの SHA-256 を実機から読み直して確認します。
 
 ## 元に戻す手順
 
@@ -56,4 +56,4 @@ sync
 
 稼働中の実機からの生 MTD バックアップは完了していません。`mtd0/sbl` と `mtd1/mibib` を読み取った後、`mtd2/efs2` の読み取りを開始したところ SDX55 との通信が途絶えました。全 27 パーティションのうち一部のみを取得済みです。原因を確認してから EFS2 の読み取りを再開してください。
 
-純正のウォッチドッグスクリプトは PC 側のこのディレクトリと、USB メモリ上の `air5-backup/sdx55-boot-guard/platform_pet_dog.sh.original` にも保存しています。
+純正のウォッチドッグスクリプトは PC 側の [`docs/sdx55-boot-guard/platform_pet_dog.sh.original`](../../sdx55-boot-guard/platform_pet_dog.sh.original) と、USB メモリ上の `air5-backup/sdx55-boot-guard/platform_pet_dog.sh.original` にも保存しています。

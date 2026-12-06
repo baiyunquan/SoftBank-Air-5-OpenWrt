@@ -1,6 +1,6 @@
 # シリアルレス一時 USB 起動・SPI での `boot+root` 有効化・SDX55 スティックレス導入手順
 
-※ この日本語版は GPT を使用して翻訳しています。[中文版](persistence_cn.md) · [README](../README_JP.md)
+※ この日本語版は GPT を使用して翻訳しています。[中文](../cn/persistence.md) · [English](../en/persistence.md) · [README](../../README_JP.md)
 
 2026-12-06、私たちの Actions ITB を SDX55 の純正スクリプトでインストールし、読み戻し検証後に完全に電源を切り、USB を抜いて OpenWrt が起動することを確認しました。本書では従来の SDX55 スティックレス手順に加え、**シリアルコンソールを使わずに一時起動イメージで初回ログインし、SPI 環境変数を変更して `boot+root` 永続ルート版イメージを使えるようにした上で、SDX55 内部の純正 ITB もバックアップ兼フォールバックとして置き換える手順**をまとめます。
 
@@ -8,7 +8,7 @@
 
 ## 1. 一時起動用 USB イメージ（Superfloppy 全体 FAT16）の書き込み
 
-Release に含まれる **`air5-ckb01-usb-default.img.gz`**（展開後 `air5-ckb01-usb-default.img`）は [ckb01-usb-default-image.py](../scripts/ckb01-usb-default-image.py) で生成され、**シリアル接続や U-Boot / SPI 環境変数の事前変更なし**で純正機を初めて OpenWrt RAM ルートへ起動するためのイメージです。
+Release に含まれる **`air5-ckb01-usb-default.img.gz`**（展開後 `air5-ckb01-usb-default.img`）は [ckb01-usb-default-image.py](../../scripts/ckb01-usb-default-image.py) で生成され、**シリアル接続や U-Boot / SPI 環境変数の事前変更なし**で純正機を初めて OpenWrt RAM ルートへ起動するためのイメージです。
 
 ### USB メモリの構成要件
 
@@ -100,4 +100,4 @@ SPI U-Boot 本体プログラム、周波数帯、SIM、ウォッチドッグは
 
 ## 謝辞
 
-SDX55 の純正更新機構とスティックレス起動の情報を共有してくださった [Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) に感謝します。[原作者の文書](https://github.com/Chibiaoiro/openwrt-ckb01/blob/main/docs/persistence.md)も参照してください。本ページとスクリプトは私たち自身の実機操作および U-Boot の解析結果を基に整理しました。以前の転載文書の[ライセンス表示](persistence-upstream-LICENSE.txt)を保持しています。
+SDX55 の純正更新機構とスティックレス起動の情報を共有してくださった [Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) に感謝します。[原作者の文書](https://github.com/Chibiaoiro/openwrt-ckb01/blob/main/docs/persistence.md)も参照してください。本ページとスクリプトは私たち自身の実機操作および U-Boot の解析結果を基に整理しました。以前の転載文書の[ライセンス表示](../persistence-upstream-LICENSE.txt)を保持しています。

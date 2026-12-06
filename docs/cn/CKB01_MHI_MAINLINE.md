@@ -45,7 +45,7 @@ SIM错误保留原始响应，但不掩盖DMS成功。三路全部通过才发�
 - 本机291 FIT提取的DTB：SHA256 `11055f414882a74df936cc9559b6d6414bfe182c7b282fa95ed15369fa4f41d6`。MHI子树与原厂live DTB的43节点一致。完整14槽的元素数、moderation、MSI、doorbell、hardware/offload均来自该DTB。
 - [QSDK5.4 QTI控制器](https://github.com/felix-fly/qsdk-12/blob/01a4f08eea799d81f1af9c1eceb9a1e4c20d9f51/qca/src/linux-5.4/drivers/bus/mhi/controllers/mhi_qti.c)：共享MSI、PM与启动机制参考；本地SHA256 `1300842bedb7c0315e9a4000bfc3b401b1d01f33502b9ceda450ee65cf7f337f`。
 - [QSDK5.4网络客户端](https://github.com/felix-fly/qsdk-12/blob/01a4f08eea799d81f1af9c1eceb9a1e4c20d9f51/qca/src/linux-5.4/drivers/bus/mhi/clients/netdev.c)：接口open/stop与RX缓冲生命周期参考；本地SHA256 `97d8bf86842c76c1c5c8354c840473adedefcd21a7f9eccd128346fa2f7bdadd`。采用主线已有refill，未复制另一套解析器或NAPI。
-- endpoint原始响应及工具摘要：[endpoint-evidence.json](../packages/ckb01-modem/files/endpoint-evidence.json)。这些是既有原厂证据，不是本版OpenWrt通信成功的证明。
+- endpoint原始响应及工具摘要：[endpoint-evidence.json](../../packages/ckb01-modem/files/endpoint-evidence.json)。这些是既有原厂证据，不是本版OpenWrt通信成功的证明。
 
 ## 检查与验收记录
 

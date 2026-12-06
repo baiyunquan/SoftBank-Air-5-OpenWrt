@@ -111,7 +111,7 @@ def overlay(destination, output):
     for source, (target, mode) in mapping.items():
         entries["root/" + target] = ((package / source).read_bytes(), mode)
     entries["root/usr/share/ckb01-oem/runtime-provenance.json"] = ((destination / "provenance.json").read_bytes(), 0o644)
-    entries["README.md"] = ((ROOT / "docs/CKB01_OEM_MANAGEMENT.md").read_bytes(), 0o644)
+    entries["README.md"] = ((ROOT / "docs/cn/CKB01_OEM_MANAGEMENT.md").read_bytes(), 0o644)
     checksums = "".join(f"{sha(data)}  {name[5:]}\n" for name, (data, mode) in sorted(entries.items()) if name.startswith("root/"))
     entries["SHA256SUMS"] = (checksums.encode(), 0o644)
     installer = '''#!/bin/sh

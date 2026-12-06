@@ -3,8 +3,8 @@
 A build is set by three things:
 
 - the `env:` block and the matrix in
-  [`.github/workflows/build.yml`](../.github/workflows/build.yml);
-- the shared config [`devices/common/config`](../devices/common/config)
+  [`.github/workflows/build.yml`](../../.github/workflows/build.yml);
+- the shared config [`devices/common/config`](../../devices/common/config)
   plus one config per board group;
 - the overlay files and patches under `devices/` and `patches/`.
 

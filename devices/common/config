@@ -132,7 +132,7 @@ CONFIG_KERNEL_DCB=y
 
 ## Routed multicast needs the mroute options and a userspace daemon to fill
 ## the kernel MFC. Not bundled - add igmpproxy (or smcroute) in your fork if
-## you have a WAN multicast source. See docs/CUSTOMIZE.md.
+## you have a WAN multicast source. See docs/en/CUSTOMIZE.md.
 CONFIG_KERNEL_IP_MROUTE=y
 CONFIG_KERNEL_IPV6_MROUTE=y
 # CONFIG_PACKAGE_igmpproxy is not set

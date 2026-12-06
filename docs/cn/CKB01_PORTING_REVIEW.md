@@ -8,7 +8,7 @@
 
 建议先做一个不写入设备闪存的 CKB01 单设备 bring-up：新增 Air 5 专属板型补丁，生成匹配 HK09 的精简 FIT/initramfs，先验证启动、PCIe/MHI、有线网和 ART/caldata。持久 USB 根文件系统与 NSS Wi-Fi 加速留到确认 USB 存储来源、可用容量和无线校准之后。
 
-原厂 Air 5、临时 Haze 系统和 OpenWrt/Deco DTS 的逐项比较见 [`SYSTEM_COMPARISON.md`](../../SYSTEM_COMPARISON.md)；本文补充最新实机文章与两个 fork 的构建入口评估。
+原厂 Air 5、临时 Haze 系统和 OpenWrt/Deco DTS 的逐项比较见 [`SYSTEM_COMPARISON.md`](../../../SYSTEM_COMPARISON.md)；本文补充最新实机文章与两个 fork 的构建入口评估。
 
 ## 用户请求与文档边界
 
@@ -56,7 +56,7 @@ CI 一次构建 6 个设备内存组、default/mesh 两个 flavor，合计 12 �
 
 ### `uboot-qsdk12.5-build`
 
-本地 `main` 位于 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`（2026-08-18），外层和内嵌 U-Boot 源树工作区干净。`build.sh` 和 `configs/ipq807x_oppo_ckb01_defconfig` 已列出 OPPO CKB01；[`ipq807x-oppo_ckb01.dts`](../../uboot-qsdk12.5-build/u-boot-2016/arch/arm/dts/ipq807x-oppo_ckb01.dts) 标识 `qca,ipq807x-hk09`、machid `0x08010008`，并列出 `config@ckb01`/`config@hk09` 等配置别名。
+本地 `main` 位于 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`（2026-08-18），外层和内嵌 U-Boot 源树工作区干净。`build.sh` 和 `configs/ipq807x_oppo_ckb01_defconfig` 已列出 OPPO CKB01；[`ipq807x-oppo_ckb01.dts`](../../../uboot-qsdk12.5-build/u-boot-2016/arch/arm/dts/ipq807x-oppo_ckb01.dts) 标识 `qca,ipq807x-hk09`、machid `0x08010008`，并列出 `config@ckb01`/`config@hk09` 等配置别名。
 
 这个 DTS 是 2016 QSDK U-Boot 的板级描述，重点在按键、LED、交换机和 U-Boot 配置识别；它不是 Linux 设备树，不能代替 Air 5 的 PCIe/MHI/ath11k Linux DTS。该仓库适合日后研究 CKB01 的 U-Boot 恢复能力。当前源树 `include/configs/ipq807x.h` 的默认命令是 `bootipq`，源树中未找到 `bootipq_usb` 实现；因此不能假设重新编译/替换后仍保留实机已有的 USB 启动行为。
 

@@ -7,7 +7,7 @@ on:
     paths:
       - '.github/workflows/package-ckb01-usb-default.yml'
       - 'scripts/ckb01-usb-default-image.py'
-      - 'docs/CKB01_USB_DEFAULT_IMAGE.md'
+      - 'docs/*/CKB01_USB_DEFAULT_IMAGE.md'
 
 permissions:
   contents: read
@@ -109,7 +109,7 @@ jobs:
           python3 scripts/ckb01-usb-default-image.py source-artifact/uimage-initramfs.itb \
             --provenance logs/source-provenance.json --output artifacts \
             | tee logs/usb-image-validation.log
-          cp docs/CKB01_USB_DEFAULT_IMAGE.md artifacts/README.md
+          cp docs/cn/CKB01_USB_DEFAULT_IMAGE.md artifacts/README.md
           cp source-artifact/source-versions.txt source-artifact/config.buildinfo artifacts/
           cp source-artifact/bdf-provenance.json artifacts/
           (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \

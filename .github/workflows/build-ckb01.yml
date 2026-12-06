@@ -26,9 +26,9 @@ on:
       - 'devices/oppo_ckb01/**'
       - 'patches/tree/ckb01/**'
       - 'packages/**'
-      - 'docs/CKB01_SDX55_PORTING.md'
-      - 'docs/CKB01_MHI_MAINLINE.md'
-      - 'docs/CKB01_OEM_MANAGEMENT.md'
+      - 'docs/*/CKB01_SDX55_PORTING.md'
+      - 'docs/*/CKB01_MHI_MAINLINE.md'
+      - 'docs/*/CKB01_OEM_MANAGEMENT.md'
       - 'scripts/ckb01-fit.py'
       - 'scripts/ckb01-usb-image.py'
       - 'scripts/ckb01-usb-default-image.py'
@@ -39,8 +39,8 @@ on:
       - 'tools/ath11k-bdencoder'
       - 'tools/ckb01-oem-recover/**'
       - 'scripts/prepare-build.sh'
-      - 'docs/CKB01_USB_BRINGUP.md'
-      - 'docs/CKB01_WIFI_PORTING.md'
+      - 'docs/*/CKB01_USB_BRINGUP.md'
+      - 'docs/*/CKB01_WIFI_PORTING.md'
 
 permissions:
   contents: write
@@ -297,14 +297,16 @@ jobs:
           mapfile -t ramdisks < <(find openwrt/build_dir -type f \
             -path '*/linux-*/usr/initramfs_inc_data' | sort)
           cp logs/source-versions.txt logs/config.buildinfo artifacts/
-          cp builder/docs/CKB01_USB_BRINGUP.md artifacts/README.md
-          cp builder/docs/CKB01_WIFI_PORTING.md artifacts/
-          cp builder/docs/CKB01_SDX55_PORTING.md artifacts/
-          cp builder/docs/CKB01_MHI_MAINLINE.md artifacts/
+          cp builder/docs/en/CKB01_USB_BRINGUP.md artifacts/README.md
+          cp builder/docs/cn/CKB01_WIFI_PORTING.md artifacts/
+          cp builder/docs/cn/CKB01_SDX55_PORTING.md artifacts/
+          cp builder/docs/cn/CKB01_MHI_MAINLINE.md artifacts/
           cp builder/packages/ckb01-modem/files/endpoint-evidence.json artifacts/
-          cp builder/docs/CKB01_MHI_DIAGNOSTICS.md artifacts/
-          cp builder/docs/CKB01_OEM_MANAGEMENT.md artifacts/
-          cp builder/docs/persistence.md builder/docs/persistence_cn.md artifacts/
+          cp builder/docs/cn/CKB01_MHI_DIAGNOSTICS.md artifacts/
+          cp builder/docs/cn/CKB01_OEM_MANAGEMENT.md artifacts/
+          cp builder/docs/cn/persistence.md artifacts/persistence_cn.md
+          cp builder/docs/jp/persistence.md artifacts/persistence_jp.md
+          cp builder/docs/en/persistence.md artifacts/persistence_en.md
           cp builder/packages/ckb01-oem-tools/files/install-itb.sh artifacts/install-itb.sh
           cp builder/devices/oppo_ckb01/firmware/provenance.json artifacts/bdf-provenance.json
           cp builder/packages/ckb01-oem-tools/vendor/provenance.json artifacts/oem-runtime-provenance.json
@@ -560,7 +562,7 @@ jobs:
           ## Files
 
           - \`$image_name\`: compressed persistent dual-partition USB disk image (\`AIR5BOOT\` + \`AIR5ROOT\`); requires \`hook_image=uImage-initramfs.itb\` in U-Boot env (\`0:appsblenv\`). Decompress before writing to the whole USB drive.
-          - \`$default_image_name\`: compressed 256 MiB whole-disk FAT16 Superfloppy temporary RAM-boot USB image (LBA 0 BPB, no MBR/GPT partition table, \`/uImage-initramfs.itb\` at root). Decompress and write directly with \`dd\` to the whole USB drive (\`/dev/sdX\`) for initial stock bring-up without serial; see \`docs/persistence_cn.md\` / \`docs/persistence.md\`.
+          - \`$default_image_name\`: compressed 256 MiB whole-disk FAT16 Superfloppy temporary RAM-boot USB image (LBA 0 BPB, no MBR/GPT partition table, \`/uImage-initramfs.itb\` at root). Decompress and write directly with \`dd\` to the whole USB drive (\`/dev/sdX\`) for initial stock bring-up without serial; see \`docs/cn/persistence.md\`, \`docs/jp/persistence.md\`, or \`docs/en/persistence.md\`.
           - \`$fit_name\`: standalone initramfs FIT for RAM boot, recovery, or SDX55 internal flash installation.
 
           FIT validation: $fit_validation

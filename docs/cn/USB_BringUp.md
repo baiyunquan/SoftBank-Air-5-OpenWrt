@@ -199,7 +199,7 @@ saveenv
 
 ## 8. 依据与进一步阅读
 
-- [USB 镜像与持久根说明](CKB01_USB_BRINGUP.md)、[USB 打包脚本](../scripts/ckb01-usb-image.py)、[早期根切换补丁](../patches/tree/ckb01/0005-generic-initramfs-pivot-sda2.patch)。
+- [USB 镜像与持久根说明](CKB01_USB_BRINGUP.md)、[USB 打包脚本](../../scripts/ckb01-usb-image.py)、[早期根切换补丁](../../patches/tree/ckb01/0005-generic-initramfs-pivot-sda2.patch)。
 - [MHI 配置及限制](CKB01_MHI_MAINLINE.md)、[OEM / ADB 管理](CKB01_OEM_MANAGEMENT.md)、[DIAG / EFS](CKB01_DIAG_EFS.md)。
 - 配套研究工作区的原始证据（不随本构建仓库分发）：`research/UNIT_UBOOT_USB_BOOT_ANALYSIS.md`、`research/unit-uboot-20211026/critical-path-annotated.txt`、`research/USB_BOOT_SESSION_20261019.md`、`serial_logs/openwrt-boot-20261019-212727.*`。它们分别记录本机二进制控制流和经 `hook_image` / `bootipq_usb` 进入 CKB01 OpenWrt 的实机过程。
 
