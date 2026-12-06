@@ -2,7 +2,7 @@
 
 ※ この日本語版は GPT を使用して翻訳しています。[中国語版 README](README.md)
 
-このリポジトリでは、SoftBank Air ターミナル5（OPPO CKB01）向けの USB 起動用 OpenWrt を開発しています。署名ツールと SDX55 の内蔵 NAND を変更する手段がないため、現時点では USB から起動します。
+このリポジトリでは、SoftBank Air ターミナル5（OPPO CKB01）向けの OpenWrt を開発しています。USB 起動に加え、SDX55 の純正イメージ更新機構を利用した USB スティック無しの RAM 起動に対応しています。2026-12-06 に私たちの実機でも確認しました。
 
 ## GitHub Actions でのビルド
 
@@ -28,8 +28,11 @@
 
 Releases から最新の IMG を入手し、[USB イメージと起動手順（中国語）](docs/USB_BringUp.md)に従って USB メモリに書き込んでください。[シリアルコンソールからの起動を自動化するツール（中国語）](docs/SERIAL_BOOT.md)も利用できます。
 
+USB スティック無しで起動する場合は、最新 [Pre-release `ckb01-20261204-ac322de`](https://github.com/baiyunquan/SoftBank-Air-5-OpenWrt/releases/tag/ckb01-20261204-ac322de) の ITB を使い、[本プロジェクトの実機導入手順](docs/persistence.md)に従い、`/root/backup-itb/install.sh` でバックアップ、純正スクリプトによる更新、読み戻し検証を実行してください。その後、完全に電源を切って USB を抜き、再投入します。設定の自動保存・復元は未導入です。
+
 ## ドキュメント
 
+- SDX55 からのスティックレス起動と永続化（[日本語](docs/persistence.md) · [中国語](docs/persistence_cn.md)）
 - [Wi-Fi と ART](docs/CKB01_WIFI_PORTING.md)
 - [SDX55 の対応状況](docs/CKB01_SDX55_PORTING.md)
 - [MHI の構成と MSI](docs/CKB01_MHI_MAINLINE.md)
@@ -42,3 +45,7 @@ Releases から最新の IMG を入手し、[USB イメージと起動手順（�
 ## 出典
 
 ビルドの仕組みは [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) に由来し、システムのソースには [OpenWrt](https://github.com/openwrt/openwrt) と [openwrt-ppe-nss](https://github.com/JuliusBairaktaris/openwrt-ppe-nss) を使用しています。元のコミット履歴、ライセンス、各コンポーネントの出典を保持しています。PPE / NSS の更新を取り込み、ハードウェアアクセラレーションの対応を進められる構成です。
+
+## 謝辞
+
+[Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) の作者による、SDX55 の純正イメージ更新機構、スティックレス起動、設定の永続化に関する調査・実装と実機検証に感謝します。私たち自身の実機操作を基に、自動化スクリプトと中国語・日本語の導入手順を用意しています。原作者の資料へのリンクも保持しています。

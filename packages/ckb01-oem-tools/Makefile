@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ckb01-oem-tools
 PKG_VERSION:=2026.10.21
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=Proprietary
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
@@ -38,6 +38,8 @@ define Build/Compile
 endef
 
 define Package/ckb01-oem-tools/install
+	$(INSTALL_DIR) $(1)/root/backup-itb
+	$(INSTALL_BIN) ./files/install-itb.sh $(1)/root/backup-itb/install.sh
 	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/sbin $(1)/lib/functions $(1)/usr/lib/ckb01-oem/runtime $(1)/usr/share/ckb01-oem $(1)/usr/libexec $(1)/etc/init.d $(1)/etc/rc.d
 	$(CP) $(PKG_BUILD_DIR)/runtime/. $(1)/usr/lib/ckb01-oem/runtime/
 	$(INSTALL_BIN) ./files/oatprsync $(1)/usr/bin/oatprsync

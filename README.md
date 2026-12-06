@@ -2,7 +2,7 @@
 
 [日本語版 README](README_JP.md)
 
-本仓库维护 Air 5 的 USB 启动 OpenWrt，由于没有签名工具和修改SDX55内部NAND的方法，当前仍从USB引导启动。
+本仓库维护 Air 5 的 OpenWrt，支持 USB 启动，以及通过 SDX55 原厂镜像更新机制实现无 U 盘 RAM 启动。2026-12-06 已在本机验证无盘启动。
 
 
 ## Github Action 构建
@@ -29,8 +29,11 @@
 
 - 刷入Release的最新img,按照[USB 启动与镜像](docs/USB_BringUp.md)启动，也可以使用[串口启动](docs/SERIAL_BOOT.md)自动程序。
 
+- 无 U 盘启动：使用最新 [Pre-release `ckb01-20261204-ac322de`](https://github.com/baiyunquan/SoftBank-Air-5-OpenWrt/releases/tag/ckb01-20261204-ac322de) 的 ITB，按[本项目实机安装方法](docs/persistence_cn.md)运行 `/root/backup-itb/install.sh`，自动备份、调用原厂脚本更新并读回校验，再断电拔盘重启。配置自动保存与恢复尚未集成。
+
 ## 文档
 
+- SDX55 无盘启动与持久化：[中文](docs/persistence_cn.md) · [日本語](docs/persistence.md)
 - [Wi-Fi 与 ART](docs/CKB01_WIFI_PORTING.md)
 - [SDX55 适配](docs/CKB01_SDX55_PORTING.md)
 - SDX55 看门狗与 USB 调试守护实验：[中文](docs/sdx55-boot-guard/README.md) · [日本語](docs/sdx55-boot-guard/README_JP.md)
@@ -43,3 +46,7 @@
 ## 来源
 
 构建框架源自 [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder)，系统源码来自 [OpenWrt](https://github.com/openwrt/openwrt) 与 [openwrt-ppe-nss](https://github.com/JuliusBairaktaris/openwrt-ppe-nss)。保留原有提交历史、许可证以及各组件的来源记录，可以不断和上游ppe/nss同步，引入硬件加速。
+
+## 鸣谢
+
+感谢 [Chibiaoiro/openwrt-ckb01](https://github.com/Chibiaoiro/openwrt-ckb01) 作者分享并实测 SDX55 原厂镜像更新入口、无 U 盘启动与配置持久化方案。本仓库基于自己的成功实机操作提供自动化脚本和中日安装说明，并保留原作者的资料链接。
