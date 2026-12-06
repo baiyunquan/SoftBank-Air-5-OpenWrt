@@ -1,0 +1,34 @@
+#!/bin/sh
+flag_gpio=104
+last_value=2
+run_count=0
+curren_state="default"
+devmem 0x0F168000 32 0
+debug_flag="/tmp/.usb_debug"
+
+do_power_led_change(){
+	/usr/lib/oppo/DFT/led_dft 0 0x001
+	/usr/lib/oppo/DFT/led_dft 1 0x000
+}
+
+[ -e /sys/class/gpio/gpio${flag_gpio}/value ] || {
+	echo $flag_gpio >/sys/class/gpio/export
+	echo in >/sys/class/gpio/gpio${flag_gpio}/direction
+}
+while :
+do
+	gpio_value=`cat /sys/class/gpio/gpio${flag_gpio}/value`
+	[ "$last_value" != "$gpio_value" ] && {
+		[ $gpio_value == "0" ] && {
+			usb_func_switch debug
+			curren_state="debug"
+		} || {
+			usb_func_switch udisk
+			curren_state="udisk"
+			do_power_led_change
+		}
+
+		last_value="$gpio_value"
+	}
+	sleep 3
+done

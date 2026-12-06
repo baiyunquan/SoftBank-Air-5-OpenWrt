@@ -1,0 +1,93 @@
+#!/bin/sh
+USB_GPIO=92
+NOTIFY_GPIO=105
+usb_func="$1"
+CONF=/data/air5-openwrt/mode.conf
+G=/sys/kernel/config/usb_gadget/g1
+F="$G/functions/mass_storage.0"
+
+MODE=dual_lun
+SWITCH_DELAY_SEC=12
+RW_IMG=/data/air5-openwrt/air5-rw.img
+BOOT_IMG=/oatptmp/ipqimage.bin
+[ -r "$CONF" ] && . "$CONF"
+[ -e "$BOOT_IMG" ] || BOOT_IMG=/run/ipqimage.bin
+
+ensure_gpio_out() {
+	n="$1"
+	[ -e "/sys/class/gpio/gpio${n}/value" ] || {
+		echo "$n" >/sys/class/gpio/export 2>/dev/null || true
+		echo out >"/sys/class/gpio/gpio${n}/direction" 2>/dev/null || true
+	}
+}
+
+ensure_gpio_out "$USB_GPIO"
+ensure_gpio_out "$NOTIFY_GPIO"
+
+clear_luns() {
+	echo "" >"$G/UDC" 2>/dev/null || true
+	[ -e "$F/lun.0/file" ] && echo "" >"$F/lun.0/file" 2>/dev/null || true
+	[ -e "$F/lun.1/file" ] && echo "" >"$F/lun.1/file" 2>/dev/null || true
+	rmdir "$F/lun.1" 2>/dev/null || true
+}
+
+wait_udc_bound() {
+	w=0
+	while [ "$w" -lt 10 ]; do
+		[ -n "$(cat "$G/UDC" 2>/dev/null)" ] && return 0
+		sleep 1
+		w=$((w + 1))
+	done
+	return 0
+}
+
+if [ "$usb_func" = "debug" ]; then
+	echo "Change usb to debug interface"
+	clear_luns
+	/sbin/usb_composition 901D n n y y >/dev/null 2>&1
+	wait_udc_bound
+	systemctl start adbd >/dev/null 2>&1 || true
+	echo 0 >"/sys/class/gpio/gpio${USB_GPIO}/value"
+	exit 0
+fi
+
+if [ "$usb_func" = "udisk" ]; then
+	if [ "$MODE" = "debug" ]; then
+		exec "$0" debug
+	fi
+
+	echo "Change usb to USB Storage (mode=$MODE)"
+	echo 1 >"/sys/class/gpio/gpio${USB_GPIO}/value"
+	systemctl stop adbd >/dev/null 2>&1 || true
+
+	clear_luns
+	echo 1 >"$F/lun.0/ro"
+	echo 0 >"$F/lun.0/cdrom"
+	echo 1 >"$F/lun.0/removable"
+	echo "$BOOT_IMG" >"$F/lun.0/file"
+
+	if [ "$MODE" = "dual_lun" ] && [ -f "$RW_IMG" ]; then
+		if mkdir "$F/lun.1" 2>/dev/null; then
+			echo 0 >"$F/lun.1/ro"
+			echo 0 >"$F/lun.1/cdrom"
+			echo 1 >"$F/lun.1/removable"
+			echo "$RW_IMG" >"$F/lun.1/file"
+		fi
+	fi
+
+	/sbin/usb_composition F000 n n y y >/dev/null 2>&1
+	wait_udc_bound
+	sleep 1
+	echo 1 >"/sys/class/gpio/gpio${NOTIFY_GPIO}/value"
+
+	if [ "$MODE" = "single_lun_timed" ] && [ -f "$RW_IMG" ]; then
+		(
+			sleep "${SWITCH_DELAY_SEC:-12}"
+			echo "" >"$F/lun.0/file" 2>/dev/null || true
+			echo 0 >"$F/lun.0/ro"
+			echo 0 >"$F/lun.0/cdrom"
+			echo 1 >"$F/lun.0/removable"
+			echo "$RW_IMG" >"$F/lun.0/file"
+		) >/dev/null 2>&1 &
+	fi
+fi

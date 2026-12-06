@@ -1,0 +1,33 @@
+#!/bin/sh
+USB_GPIO=92
+NOTIFY_GPIO=105
+usb_func="$1"
+#usb_dev_path=`cat /proc/mtd | grep "ipqstore" | awk -F ":" '{print $1}' | sed 's/mtd/\/dev\/mtdblock/g'`
+usb_dev_path=/oatptmp/ipqimage.bin
+
+[ -e /sys/class/gpio/gpio${USB_GPIO}/value ] || {
+	echo $USB_GPIO >/sys/class/gpio/export
+	echo out >/sys/class/gpio/gpio${USB_GPIO}/direction
+}
+
+[ -e /sys/class/gpio/gpio${NOTIFY_GPIO}/value ] || {
+	echo $NOTIFY_GPIO >/sys/class/gpio/export
+	echo out >/sys/class/gpio/gpio${NOTIFY_GPIO}/direction
+}
+
+[ $usb_func == "debug" ] && {
+	echo "Change usb to debug interface"
+	usb_composition 901D n y y y >/dev/null 2>&1
+	systemctl start adbd
+	echo 0 >/sys/class/gpio/gpio${USB_GPIO}/value
+}
+
+[ $usb_func == "udisk" ] && {
+	echo "Change usb to USB Storage"
+	echo 1 >/sys/class/gpio/gpio${USB_GPIO}/value
+	echo $usb_dev_path >/sys/kernel/config/usb_gadget/g1/functions/mass_storage.0/lun.0/file
+	systemctl stop adbd
+	usb_composition F000 n y y y >/dev/null 2>&1
+	sleep 1
+	echo 1 >/sys/class/gpio/gpio${NOTIFY_GPIO}/value
+}

@@ -37,6 +37,7 @@ This repository maintains OpenWrt for the SoftBank Air Terminal 5 (OPPO CKB01), 
 Documentation is organized into three mirrored directories: [中文 (`docs/cn/`)](docs/cn/) · [日本語 (`docs/jp/`)](docs/jp/) · [English (`docs/en/`)](docs/en/)
 
 - Temporary USB Bring-Up, SPI `boot+root` & SDX55 Persistence: [中文](docs/cn/persistence.md) · [日本語](docs/jp/persistence.md) · [English](docs/en/persistence.md)
+- SDX55 NAND Dual-LUN Persistent OpenWrt (Route A): [中文](docs/cn/persistence_op_in_sdx55.md) · [日本語](docs/jp/persistence_op_in_sdx55.md) · [English](docs/en/persistence_op_in_sdx55.md)
 - Dual-Partition USB Bring-Up & Image Format: [中文](docs/cn/CKB01_USB_BRINGUP.md) · [日本語](docs/jp/CKB01_USB_BRINGUP.md) · [English](docs/en/CKB01_USB_BRINGUP.md)
 - Serial U-Boot Bring-Up: [中文](docs/cn/USB_BringUp.md) · [日本語](docs/jp/USB_BringUp.md) · [English](docs/en/USB_BringUp.md)
 - Serial Boot Entry Helper: [中文](docs/cn/SERIAL_BOOT.md) · [日本語](docs/jp/SERIAL_BOOT.md) · [English](docs/en/SERIAL_BOOT.md)
