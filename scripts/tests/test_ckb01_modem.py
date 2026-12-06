@@ -106,7 +106,7 @@ class ModemFixtures(unittest.TestCase):
         for mode in ['qmapv5', 'raw', 'qmapv1', 'get_mismatch', 'wrong_endpoint']:
             r=subprocess.run([str(self.exe),'format',mode],text=True,capture_output=True)
             self.assertEqual(r.returncode,0,f"{mode}: {r.stdout}{r.stderr}")
-    def test_bind_wds_uses_mux_128_without_client_type(self):
+    def test_bind_wds_uses_mux_128_and_tethered_client_type(self):
         r=subprocess.run([str(self.exe),'bind'],text=True,capture_output=True)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
     def test_session_and_config_enable_qmapv5_rmnet_and_wda_decode(self):

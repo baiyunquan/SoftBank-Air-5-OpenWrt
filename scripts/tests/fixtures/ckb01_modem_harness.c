@@ -81,8 +81,9 @@ json_object *__wrap_execute(Modem *m, QmiMessage *q, bool pdc, GError **e) {
       const guint8 *mux = qmi_message_get_raw_tlv(q, 0x11, &length);
       if (!mux || length != 1 || mux[0] != 128)
         return failure("wrong WDS BIND mux_id");
-      if (qmi_message_get_raw_tlv(q, 0x13, &length) != NULL)
-        return failure("unexpected client_type TLV 0x13");
+      const guint8 *ctype = qmi_message_get_raw_tlv(q, 0x13, &length);
+      if (!ctype || length != 4 || read_le32(ctype) != 1)
+        return failure("wrong WDS BIND client_type");
     } else {
       if (msg != 0x4d)
         return failure("expected WDS SET IP FAMILY");

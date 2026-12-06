@@ -120,6 +120,7 @@ bool bind_wds(Modem *m, guint32 ep, unsigned family) {
     return false;
   endpoint(q, 0x10, ep);
   add8(q, 0x11, CKB01_RMNET_MUX_ID);
+  add32(q, 0x13, 1);
   json_object *r = run(m, q);
   bool ok = good(r);
   json_object_put(r);
