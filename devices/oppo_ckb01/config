@@ -23,7 +23,7 @@ CONFIG_PACKAGE_wpad-basic-mbedtls=y
 CONFIG_PACKAGE_iw=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_wireless-regdb=y
-# Native PCIe QMI/QRTR control; OEM-confirmed raw-IP, no aggregation trials.
+# Native PCIe QMI/QRTR control; hardware-verified raw-IP + QMAP_V5 over rmnet.
 CONFIG_PACKAGE_ckb01-modem=y
 # Official OpenWrt cellular UI and D-Bus/rpcd backend.
 CONFIG_PACKAGE_luci-proto-modemmanager=y

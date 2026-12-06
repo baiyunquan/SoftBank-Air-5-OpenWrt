@@ -102,10 +102,23 @@ class ModemFixtures(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         d=json.loads(r.stdout);self.assertTrue(d['ok']);self.assertTrue(d['revision']['ok'])
         self.assertFalse(d['sim']['ok']);self.assertEqual(d['revision']['raw_hex'],'revision-response')
-    def test_data_format_only_accepts_oem_raw_ip_endpoint(self):
-        for mode in ['raw','qmap','wrong_endpoint']:
+    def test_data_format_configures_and_confirms_qmapv5_on_oem_endpoint(self):
+        for mode in ['qmapv5', 'raw', 'qmapv1', 'get_mismatch', 'wrong_endpoint']:
             r=subprocess.run([str(self.exe),'format',mode],text=True,capture_output=True)
-            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            self.assertEqual(r.returncode,0,f"{mode}: {r.stdout}{r.stderr}")
+    def test_bind_wds_uses_mux_128_without_client_type(self):
+        r=subprocess.run([str(self.exe),'bind'],text=True,capture_output=True)
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+    def test_session_and_config_enable_qmapv5_rmnet_and_wda_decode(self):
+        session_src = (SRC / 'session.c').read_text()
+        for token in ['rmnet_data0', '"mux_id", "128"', 'ingress-deaggregation',
+                      'ingress-mapv5-checksum', 'egress-mapv5-checksum', '"16384"']:
+            self.assertIn(token, session_src)
+        self.assertIn('CONFIG_PACKAGE_kmod-rmnet=y',
+                      (ROOT / 'devices/oppo_ckb01/config').read_text())
+        codec_src = (SRC / 'codec.c').read_text()
+        self.assertIn('downlink_max_datagrams', codec_src)
+        self.assertIn('downlink_max_size', codec_src)
     def fixture(self,root,board='oppo,ckb01',subsystem='0x010c',data=True):
         base=root/'firmware/devicetree/base';base.mkdir(parents=True)
         (base/'compatible').write_bytes(board.encode()+b'\0qcom,ipq8074\0')

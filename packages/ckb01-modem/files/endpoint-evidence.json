@@ -11,5 +11,52 @@
   "raw_evidence": "uart-20261020-130111.raw",
   "host_qmux_tool_sha256": "a2134b054bb19f2365c3b5a2379be2b4a0c17d182ff99b32be34997274d925bc",
   "module_ioctl_tool_sha256": "f532716bb6e745e7902f04cee48445de02f9dcb067d90abea0909b81806ece1c",
-  "writes": "No PDC selection/activation, NV/baseband/flash writes or explicit MHI reset. OEM host driver prints its own data-channel close/reset messages when QMI char fd is closed."
+  "writes": "No PDC selection/activation, NV/baseband/flash writes or explicit MHI reset. OEM host driver prints its own data-channel close/reset messages when QMI char fd is closed.",
+  "qmapv5_runtime_evidence": {
+    "date_local": "2026-12-06",
+    "wda_set_data_format": {
+      "link_layer": 2,
+      "qos_header": 0,
+      "uplink_aggregation": 9,
+      "downlink_aggregation": 9,
+      "downlink_max_datagrams": 20,
+      "downlink_max_size": 16384,
+      "endpoint_type": 3,
+      "interface": 4
+    },
+    "wds_bind_mux_data_port": {
+      "endpoint_type": 3,
+      "interface": 4,
+      "mux_id": 128,
+      "client_type_omitted": true
+    },
+    "rmnet": {
+      "ifname": "rmnet_data0",
+      "parent_mtu": 16384,
+      "mux_id": 128,
+      "flags": [
+        "ingress-deaggregation",
+        "ingress-mapv5-checksum",
+        "egress-mapv5-checksum"
+      ]
+    },
+    "sdx55_gsi_ch0_ctx0": {
+      "before": "0x10524008",
+      "after": "0x10224008"
+    },
+    "sdx55_ipa_pipe1": {
+      "hdr": "0x280048",
+      "hdr_ext": "0x80b",
+      "aggr": "0x2a7fa",
+      "deaggr": "0x40",
+      "cfg": "0xa"
+    },
+    "sdx55_ipa_pipe14": {
+      "hdr": "0x2800c8",
+      "hdr_ext": "0x80b",
+      "aggr": "0x4a8a211",
+      "cfg": "0x2"
+    },
+    "ping_verification": "ping -c 4 -I rmnet_data0 223.5.5.5: 4/4 received, 0% packet loss (35.840/101.555/275.153 ms)"
+  }
 }

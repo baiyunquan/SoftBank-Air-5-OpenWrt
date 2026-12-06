@@ -50,6 +50,6 @@ int radio(Modem *, const char *);
 bool restore_nas(Modem *, json_object *);
 int profile(Modem *, const char *, const char *);
 int session(Modem *, const char *, const char *, const char *, guint32);
-#endif
-
 bool confirm_data_format(Modem *, guint32);
+bool bind_wds(Modem *, guint32, unsigned);
+#endif

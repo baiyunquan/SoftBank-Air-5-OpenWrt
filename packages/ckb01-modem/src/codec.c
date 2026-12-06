@@ -172,6 +172,15 @@ json_object *decode_body(unsigned service, const guint8 *p, size_t n,
                                          : "downlink_aggregation",
                              json_object_new_int64(le32(v)));
     }
+    if (service == 26 && (msg == 0x20 || msg == 0x21) &&
+        (t == 0x15 || t == 0x16)) {
+      if (len != 4)
+        goto bad;
+      json_object_object_add(o,
+                             t == 0x15 ? "downlink_max_datagrams"
+                                       : "downlink_max_size",
+                             json_object_new_int64(le32(v)));
+    }
   }
   if (!result) {
     why = "missing operation result";

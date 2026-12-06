@@ -1,10 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "modem.h"
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+#define CKB01_RMNET_IFNAME "rmnet_data0"
+#define CKB01_RMNET_MUX_ID 128
+#define CKB01_WDA_QMAPV5 9
+#define CKB01_WDA_DL_MAX_DATAGRAMS 20
+#define CKB01_WDA_DL_MAX_SIZE 16384
 
 static json_object *run(Modem *m, QmiMessage *q) {
   GError *e = NULL;
@@ -107,12 +114,12 @@ static json_object *settings(Modem *m) {
   json_object_object_add(r, "mtu", json_object_new_int64(value(r, "29")));
   return r;
 }
-static bool bind_wds(Modem *m, guint32 ep, unsigned family) {
+bool bind_wds(Modem *m, guint32 ep, unsigned family) {
   QmiMessage *q = request(m, 1, 0xa2, NULL);
   if (!q)
     return false;
   endpoint(q, 0x10, ep);
-  add32(q, 0x13, 1);
+  add8(q, 0x11, CKB01_RMNET_MUX_ID);
   json_object *r = run(m, q);
   bool ok = good(r);
   json_object_put(r);
@@ -154,29 +161,58 @@ static bool connected(Modem *m) {
   json_object_put(r);
   return ok;
 }
+static bool check_qmapv5_format(json_object *r) {
+  const char *keys[] = {"qos_header", "link_layer", "uplink_aggregation",
+                        "downlink_aggregation", "downlink_max_datagrams",
+                        "downlink_max_size"};
+  const int64_t expected[] = {0,
+                              2,
+                              CKB01_WDA_QMAPV5,
+                              CKB01_WDA_QMAPV5,
+                              CKB01_WDA_DL_MAX_DATAGRAMS,
+                              CKB01_WDA_DL_MAX_SIZE};
+  if (!good(r))
+    return false;
+  for (unsigned i = 0; i < G_N_ELEMENTS(keys); i++) {
+    if (jint(r, keys[i]) != expected[i])
+      return false;
+  }
+  return true;
+}
 bool confirm_data_format(Modem *m, guint32 ep) {
-  /* Measured on this module's OEM QMI14 path, not a PCI-ID inference. */
+  /* Measured on this module's OEM QMI14 path and live QMAP_V5 verification. */
   if (ep != 4) {
     fprintf(stderr, "CKB01 requires measured PCIe endpoint type=3/interface=4\n");
     return false;
   }
-  QmiMessage *q = request(m, 26, 0x21, NULL);
+  QmiMessage *q = request(m, 26, 0x20, NULL);
+  if (!q)
+    return false;
+  add8(q, 0x10, 0);
+  add32(q, 0x11, 2);
+  add32(q, 0x12, CKB01_WDA_QMAPV5);
+  add32(q, 0x13, CKB01_WDA_QMAPV5);
+  add32(q, 0x15, CKB01_WDA_DL_MAX_DATAGRAMS);
+  add32(q, 0x16, CKB01_WDA_DL_MAX_SIZE);
+  endpoint(q, 0x17, ep);
+  json_object *r = run(m, q);
+  fprintf(stderr, "WDA SET PCIe endpoint 4: %s\n", json_object_to_json_string(r));
+  bool ok = check_qmapv5_format(r);
+  json_object_put(r);
+  if (!ok) {
+    fprintf(stderr, "OEM raw-IP/QMAP_V5 format not confirmed on WDA SET; data stays DOWN\n");
+    return false;
+  }
+  q = request(m, 26, 0x21, NULL);
   if (!q)
     return false;
   endpoint(q, 0x10, ep);
-  json_object *r = run(m, q);
+  r = run(m, q);
   fprintf(stderr, "WDA GET PCIe endpoint 4: %s\n", json_object_to_json_string(r));
-  const char *keys[] = {"qos_header", "link_layer", "uplink_aggregation", "downlink_aggregation"};
-  const int expected[] = {0, 2, 0, 0};
-  bool ok = good(r);
-  for (unsigned i=0; i<G_N_ELEMENTS(keys); i++) {
-    json_object *v = NULL;
-    if (!json_object_object_get_ex(r, keys[i], &v) || json_object_get_int(v) != expected[i])
-      ok = false;
-  }
+  ok = check_qmapv5_format(r);
   json_object_put(r);
   if (!ok)
-    fprintf(stderr, "OEM raw-IP/no-aggregation format not confirmed; data stays DOWN\n");
+    fprintf(stderr, "OEM raw-IP/QMAP_V5 format not confirmed on WDA GET; data stays DOWN\n");
   return ok;
 }
 int session(Modem *m, const char *apn, const char *iface, const char *device,
@@ -184,20 +220,45 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   json_object *d = discover();
   char *data = g_strdup(jstr(d, "data"));
   json_object_put(d);
-  if (!*data || !confirm_data_format(m, ep)) {
+  if (!*data || ep != 4) {
+    if (ep != 4)
+      fprintf(stderr, "CKB01 requires measured PCIe endpoint type=3/interface=4\n");
     g_free(data);
     return 1;
   }
   QmiMessage *q;
   json_object *r;
   bool ok = false;
-  const char *up[] = {"ip", "link", "set", "dev", data, "up", NULL};
-  spawn_ip(up, &ok);
+  bool rmnet_created = false;
+  if (if_nametoindex(CKB01_RMNET_IFNAME) != 0) {
+    const char *stale[] = {"ip", "link", "del", CKB01_RMNET_IFNAME, NULL};
+    spawn_ip(stale, &ok);
+  }
+  const char *mtu[] = {"ip", "link", "set", "dev", data, "mtu", "16384", NULL};
+  spawn_ip(mtu, &ok);
   if (!ok) {
     g_free(data);
     return 1;
   }
-  const char *net = data;
+  const char *up[] = {"ip", "link", "set", "dev", data, "up", NULL};
+  spawn_ip(up, &ok);
+  if (!ok)
+    goto cleanup;
+  const char *add_rmnet[] = {"ip", "link", "add", CKB01_RMNET_IFNAME, "link", data,
+                             "type", "rmnet", "mux_id", "128",
+                             "ingress-deaggregation", "on",
+                             "ingress-mapv5-checksum", "on",
+                             "egress-mapv5-checksum", "on", NULL};
+  spawn_ip(add_rmnet, &ok);
+  if (!ok)
+    goto cleanup;
+  rmnet_created = true;
+  const char *rmnet_up[] = {"ip", "link", "set", "dev", CKB01_RMNET_IFNAME,
+                            "mtu", "1500", "up", NULL};
+  spawn_ip(rmnet_up, &ok);
+  if (!ok || !confirm_data_format(m, ep))
+    goto cleanup;
+  const char *net = CKB01_RMNET_IFNAME;
   q = request(m, 3, 0x33, NULL);
   if (!q)
     goto cleanup;
@@ -285,9 +346,16 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   end(&v6, h6);
   modem_close(&v6);
 cleanup:
-  /* ndo_stop pairs with deferred prepare, also on WDS/NAS failures. */
-  const char *down[] = {"ip", "link", "set", "dev", data, "down", NULL};
-  spawn_ip(down, &ok);
+  if (rmnet_created) {
+    const char *del_rmnet[] = {"ip", "link", "del", CKB01_RMNET_IFNAME, NULL};
+    spawn_ip(del_rmnet, &ok);
+  }
+  {
+    /* ndo_stop pairs with deferred prepare, also on WDS/NAS failures. */
+    const char *down[] = {"ip", "link", "set", "dev", data, "down", "mtu", "1500",
+                          NULL};
+    spawn_ip(down, &ok);
+  }
   g_free(data);
   return modem_stopping ? 0 : 1;
 }
