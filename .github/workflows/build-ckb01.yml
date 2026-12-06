@@ -461,7 +461,9 @@ jobs:
             echo '## Temporary stock-boot USB disk image (no serial / no MBR)'
             # shellcheck disable=SC2016
             echo '- Decompress `air5-ckb01-usb-default.img.gz` and write `air5-ckb01-usb-default.img` with `dd` to the whole USB drive (`/dev/sdX`), not a partition.'
+            # shellcheck disable=SC2016
             echo '- Whole-disk FAT16 Superfloppy (LBA 0 BPB, 512B sector, Hidden Sectors = 0, zeroed MBR/GPT slots 0x1be..0x1fd) with `/uImage-initramfs.itb` at root.'
+            # shellcheck disable=SC2016
             echo '- RAM root only; intended for first-time bring-up without serial to configure `hook_image` in SPI `0:appsblenv` and/or install ITB to SDX55.'
             if [[ -f artifacts/usb-default-image-report.json ]]; then
               cat artifacts/usb-default-image-report.json
