@@ -34,7 +34,10 @@ if [ "$have4" -eq 1 ]; then
  }
  [ -z "$dns1" ] || proto_add_dns_server "$dns1"
  [ -z "$dns2" ] || proto_add_dns_server "$dns2"
- [ -z "$mtu" ] || [ "$mtu" -lt 1280 ] || ip link set dev "$ifname" mtu "$mtu"
+ if [ -n "$mtu" ] && [ "$mtu" -ge 1280 ] 2>/dev/null; then
+  cur_mtu=$(cat "/sys/class/net/$ifname/mtu" 2>/dev/null || :)
+  [ "$cur_mtu" = "$mtu" ] || ip link set dev "$ifname" mtu "$mtu"
+ fi
 fi
 if [ "$have6" -eq 1 ]; then
  [ -z "$address6" ] || proto_add_ipv6_address "$address6" "${prefix6:-128}"

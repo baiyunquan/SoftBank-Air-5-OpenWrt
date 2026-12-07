@@ -119,6 +119,10 @@ class ModemFixtures(unittest.TestCase):
         codec_src = (SRC / 'codec.c').read_text()
         self.assertIn('downlink_max_datagrams', codec_src)
         self.assertIn('downlink_max_size', codec_src)
+        self.assertLess(session_src.index('wait_netifd_claim('),
+                        session_src.index('confirm_data_format('))
+        self.assertIn('claim_link(', session_src)
+        self.assertIn('netifd_claimed', session_src)
     def fixture(self,root,board='oppo,ckb01',subsystem='0x010c',data=True):
         base=root/'firmware/devicetree/base';base.mkdir(parents=True)
         (base/'compatible').write_bytes(board.encode()+b'\0qcom,ipq8074\0')
@@ -212,6 +216,23 @@ ip() { :; }
         self.assertIn('v6 2001:db8::2 64',r.stdout)
         self.assertIn('dns 8.8.8.8',r.stdout)
         self.assertIn('route4 0.0.0.0 0 10.1.2.1',r.stdout)
+    def test_preclaim_link_up_without_ip_succeeds(self):
+        source=(ROOT/'packages/ckb01-modem/files/ckb01-update').read_text()
+        stub=r'''
+json_load() { :; }
+json_select() { return 1; }
+json_get_vars() { ifname=rmnet_data0; up=1; }
+proto_init_update() { echo "link $*"; }
+proto_set_keep() { echo "keep $*"; }
+proto_send_update() { echo "publish $*"; }
+uci() { echo 10; }
+'''
+        source=source.replace('. /lib/functions.sh','').replace('. /lib/netifd/netifd-proto.sh','')
+        r=subprocess.run(['sh','-c',stub+source,'test','cellular','{"ifname":"rmnet_data0","up":true}'],capture_output=True,text=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('link rmnet_data0 1',r.stdout)
+        self.assertIn('keep 1',r.stdout)
+        self.assertIn('publish cellular',r.stdout)
 
 class RecoveryTools(unittest.TestCase):
     def test_n78_restore_propagates_failure_and_keeps_snapshot(self):

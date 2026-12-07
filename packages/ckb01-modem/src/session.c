@@ -4,6 +4,7 @@
 #include <net/if.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -72,6 +73,68 @@ static void publish(const char *iface, const char *data, json_object *four,
     fprintf(stderr, "netifd update: %s\n", e ? e->message : "failed");
   g_clear_error(&e);
   json_object_put(o);
+}
+static bool read_sysfs_num(const char *dev, const char *attr, int base,
+                           long *out) {
+  char path[128], buf[64];
+  int n = snprintf(path, sizeof(path), "/sys/class/net/%s/%s", dev, attr);
+  if (n < 0 || (size_t)n >= sizeof(path))
+    return false;
+  FILE *f = fopen(path, "r");
+  if (!f)
+    return false;
+  bool ok = fgets(buf, sizeof(buf), f) != NULL;
+  fclose(f);
+  if (!ok)
+    return false;
+  char *end = NULL;
+  long v = strtol(buf, &end, base);
+  if (end == buf)
+    return false;
+  *out = v;
+  return true;
+}
+static bool claim_link(const char *iface, const char *net) {
+  json_object *o = json_object_new_object();
+  json_object_object_add(o, "ifname", json_object_new_string(net));
+  json_object_object_add(o, "up", json_object_new_boolean(true));
+  const char *args[] = {
+      "/lib/netifd/ckb01-update", iface,
+      json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN), NULL};
+  gint status = 0;
+  GError *e = NULL;
+  bool ok = g_spawn_sync(NULL, (char **)args, NULL, 0, NULL, NULL, NULL, NULL,
+                         &status, &e) &&
+            g_spawn_check_wait_status(status, &e);
+  if (!ok)
+    fprintf(stderr, "netifd pre-claim: %s\n", e ? e->message : "failed");
+  g_clear_error(&e);
+  json_object_put(o);
+  return ok;
+}
+static bool wait_netifd_claim(const char *parent, const char *net,
+                              long before_cc, bool have_before_cc) {
+  bool links_up = false;
+  for (unsigned elapsed = 0; elapsed <= 3000 && !modem_stopping; elapsed += 50) {
+    long cur_cc = 0, carrier = 0, flags = 0;
+    bool have_cc = read_sysfs_num(parent, "carrier_changes", 10, &cur_cc);
+    bool have_car = read_sysfs_num(parent, "carrier", 10, &carrier);
+    bool have_flg = read_sysfs_num(net, "flags", 16, &flags);
+    links_up = have_car && carrier == 1 && have_flg && ((flags & IFF_UP) != 0);
+    if (have_before_cc && have_cc && cur_cc >= before_cc + 2 && links_up) {
+      for (unsigned s = 0; s < 200 && !modem_stopping; s += 50)
+        g_usleep(50000);
+      return !modem_stopping;
+    }
+    if ((!have_before_cc || !have_cc || cur_cc == before_cc) && links_up &&
+        elapsed >= 500)
+      return true;
+    g_usleep(50000);
+  }
+  if (!modem_stopping)
+    fprintf(stderr, "wait_netifd_claim timed out (links_up=%d)\n",
+            links_up ? 1 : 0);
+  return links_up && !modem_stopping;
 }
 static json_object *settings(Modem *m) {
   QmiMessage *q = request(m, 1, 0x2d, NULL);
@@ -231,6 +294,7 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   json_object *r;
   bool ok = false;
   bool rmnet_created = false;
+  bool netifd_claimed = false;
   if (if_nametoindex(CKB01_RMNET_IFNAME) != 0) {
     const char *stale[] = {"ip", "link", "del", CKB01_RMNET_IFNAME, NULL};
     spawn_ip(stale, &ok);
@@ -257,7 +321,18 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   const char *rmnet_up[] = {"ip", "link", "set", "dev", CKB01_RMNET_IFNAME,
                             "mtu", "1500", "up", NULL};
   spawn_ip(rmnet_up, &ok);
-  if (!ok || !confirm_data_format(m, ep))
+  if (!ok)
+    goto cleanup;
+  {
+    long before_cc = 0;
+    bool have_cc = read_sysfs_num(data, "carrier_changes", 10, &before_cc);
+    if (!claim_link(iface, CKB01_RMNET_IFNAME))
+      goto cleanup;
+    netifd_claimed = true;
+    if (!wait_netifd_claim(data, CKB01_RMNET_IFNAME, before_cc, have_cc))
+      goto cleanup;
+  }
+  if (!confirm_data_format(m, ep))
     goto cleanup;
   const char *net = CKB01_RMNET_IFNAME;
   q = request(m, 3, 0x33, NULL);
@@ -343,10 +418,13 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   if (six)
     json_object_put(six);
   publish(iface, net, NULL, NULL);
+  netifd_claimed = false;
   end(m, h4);
   end(&v6, h6);
   modem_close(&v6);
 cleanup:
+  if (netifd_claimed)
+    publish(iface, CKB01_RMNET_IFNAME, NULL, NULL);
   if (rmnet_created) {
     const char *del_rmnet[] = {"ip", "link", "del", CKB01_RMNET_IFNAME, NULL};
     spawn_ip(del_rmnet, &ok);
