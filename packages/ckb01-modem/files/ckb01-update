@@ -11,16 +11,21 @@ if [ "$up" != 1 ]; then
 fi
 # jshn has one active namespace: proto_init_update resets it. Extract all
 # WDS fields before initializing the outgoing netifd notification.
-have4=0; have6=0
+have4=0; have6=0; mtu4=; mtu=
 if json_select ipv4; then
  json_get_vars address gateway netmask dns1 dns2 mtu
+ mtu4="$mtu"
  have4=1
  json_select ..
 fi
 if json_select ipv6; then
- json_get_vars address6 gateway6 prefix6 dns6_1 dns6_2
- have6=1
+ mtu=
+ json_get_vars address6 gateway6 prefix6 dns6_1 dns6_2 mtu
+ [ -n "$mtu" ] || mtu="$mtu4"
  json_select ..
+ have6=1
+else
+ mtu="$mtu4"
 fi
 proto_init_update "$ifname" 1
 proto_set_keep 1
@@ -34,13 +39,20 @@ if [ "$have4" -eq 1 ]; then
  }
  [ -z "$dns1" ] || proto_add_dns_server "$dns1"
  [ -z "$dns2" ] || proto_add_dns_server "$dns2"
- if [ -n "$mtu" ] && [ "$mtu" -ge 1280 ] 2>/dev/null; then
-  cur_mtu=$(cat "/sys/class/net/$ifname/mtu" 2>/dev/null || :)
-  [ "$cur_mtu" = "$mtu" ] || ip link set dev "$ifname" mtu "$mtu"
- fi
+fi
+if [ -n "$mtu" ] && [ "$mtu" -ge 1280 ] 2>/dev/null; then
+ cur_mtu=$(cat "/sys/class/net/$ifname/mtu" 2>/dev/null || :)
+ [ "$cur_mtu" = "$mtu" ] || ip link set dev "$ifname" mtu "$mtu"
 fi
 if [ "$have6" -eq 1 ]; then
- [ -z "$address6" ] || proto_add_ipv6_address "$address6" "${prefix6:-128}"
+ if [ -n "$address6" ]; then
+  if [ -n "$prefix6" ] && [ "$prefix6" -le 64 ] 2>/dev/null; then
+   proto_add_ipv6_address "$address6" 128
+   proto_add_ipv6_prefix "$address6/$prefix6"
+  else
+   proto_add_ipv6_address "$address6" "${prefix6:-128}"
+  fi
+ fi
  [ -z "$gateway6" ] || {
   proto_add_ipv6_route "$gateway6" 128 '' "$metric"
   proto_add_ipv6_route :: 0 "$gateway6" "$metric"

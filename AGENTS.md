@@ -1,5 +1,6 @@
 # Repository workflow guidance
 
+- Prefer using `ghidra-mcp` for binary analysis (ELF, `.mbn`, `modem.mdt` + `.bNN`, etc.); avoid manual Python binary parsing unless necessary.
 - DO NOT TOUCH SDX55  /sys/kernel/debug/tzdbg/*、/sys/bus/nvmem/devices/qfprom0/nvmem or /dev/mtd
 - `master` is the Air 5 primary development and firmware-build branch. Preserve the CKB01 MHI/MSI, PCIe DIAG, OEM/ADB, wired and wireless fixes when updating sources. Historical branches retain abandoned experiments; PCIe EDL and EDL maintenance are removed from master.
 - Treat build verification as a diagnostic stage, not a gate on compilation or artifact upload. A failed FIT, initramfs, USB image, or preflight check must emit a GitHub Actions `warning`, retain its log and summary, and continue with available raw build outputs.

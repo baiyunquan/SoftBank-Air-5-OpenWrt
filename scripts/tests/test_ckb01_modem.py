@@ -202,6 +202,7 @@ proto_init_update() { json_init; echo "link $*"; }
 proto_set_keep() { :; }
 proto_add_ipv4_address() { echo "v4 $*"; }
 proto_add_ipv6_address() { echo "v6 $*"; }
+proto_add_ipv6_prefix() { echo "prefix6 $*"; }
 proto_add_ipv4_route() { echo "route4 $*"; }
 proto_add_ipv6_route() { echo "route6 $*"; }
 proto_add_dns_server() { echo "dns $*"; }
@@ -213,9 +214,49 @@ ip() { :; }
         r=subprocess.run(['sh','-c',stub+source,'test','cellular','{}'],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertIn('v4 10.1.2.3 255.255.255.0',r.stdout)
-        self.assertIn('v6 2001:db8::2 64',r.stdout)
+        self.assertIn('v6 2001:db8::2 128',r.stdout)
+        self.assertIn('prefix6 2001:db8::2/64',r.stdout)
         self.assertIn('dns 8.8.8.8',r.stdout)
         self.assertIn('route4 0.0.0.0 0 10.1.2.1',r.stdout)
+    def test_ipv6_only_mtu_and_network_defaults(self):
+        source=(ROOT/'packages/ckb01-modem/files/ckb01-update').read_text()
+        stub=r'''
+scope=
+json_load() { scope=root; }
+json_init() { scope=empty; }
+json_select() { [ "$scope" = root ] && [ "$1" = ipv6 ] && scope=ipv6 && return 0; [ "$1" = .. ] && scope=root; return 1; }
+json_get_vars() {
+ for key in "$@"; do
+  value=
+  case "$scope:$key" in
+   root:ifname) value=rmnet_data0;; root:up) value=1;;
+   ipv6:address6) value=2001:db8::2;; ipv6:gateway6) value=2001:db8::1;;
+   ipv6:prefix6) value=64;; ipv6:mtu) value=1460;;
+  esac
+  eval "$key=\$value"
+ done
+}
+proto_init_update() { json_init; echo "link $*"; }
+proto_set_keep() { :; }
+proto_add_ipv6_address() { echo "v6 $*"; }
+proto_add_ipv6_prefix() { echo "prefix6 $*"; }
+proto_add_ipv6_route() { echo "route6 $*"; }
+proto_add_dns_server() { :; }
+proto_send_update() { echo "publish $*"; }
+uci() { echo 10; }
+cat() { echo 1500; }
+ip() { echo "ip $*"; }
+'''
+        source=source.replace('. /lib/functions.sh','').replace('. /lib/netifd/netifd-proto.sh','')
+        r=subprocess.run(['sh','-c',stub+source,'test','cellular','{}'],capture_output=True,text=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('ip link set dev rmnet_data0 mtu 1460',r.stdout)
+        self.assertIn('v6 2001:db8::2 128',r.stdout)
+        self.assertIn('prefix6 2001:db8::2/64',r.stdout)
+        net=(ROOT/'devices/oppo_ckb01/files/etc/uci-defaults/99-ckb01-network').read_text()
+        self.assertIn("set network.lan.ip6assign='64'",net)
+        self.assertIn("set dhcp.lan.ra_default='1'",net)
+        self.assertIn('masq6=1',net)
     def test_preclaim_link_up_without_ip_succeeds(self):
         source=(ROOT/'packages/ckb01-modem/files/ckb01-update').read_text()
         stub=r'''
