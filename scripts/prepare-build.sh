@@ -118,9 +118,14 @@ shopt -u nullglob
 # Local device packages must exist before Kconfig scans the tree.
 if [[ "$VARIANT" == ckb01 ]]; then
   mkdir -p package/ckb01
-  for package in ckb01-modem ckb01-oem-tools; do
-    rsync -a --delete "$BUILDER_REPO/packages/$package/" "package/ckb01/$package/"
+  shopt -s nullglob
+  for pkg_dir in "$BUILDER_REPO/packages"/*; do
+    [[ -f "$pkg_dir/Makefile" ]] || continue
+    package=$(basename "$pkg_dir")
+    rm -f package/feeds/*/"$package"
+    rsync -a --delete "$pkg_dir/" "package/ckb01/$package/"
   done
+  shopt -u nullglob
 fi
 
 EXTERNAL_TOOLCHAIN_ROOT="${EXTERNAL_TOOLCHAIN_ROOT:-}"
