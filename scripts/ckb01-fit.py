@@ -109,7 +109,7 @@ def verify_oem_runtime(entries):
             "SDX55 ARMv7 ADB payload differs from provenance")
 
 
-def verify_initramfs(path, kernel, wireless=False, modem=False):
+def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=False):
     compressed = path.read_bytes()
     require(bool(compressed) and compressed in kernel,
             "the supplied initramfs bytes are not embedded in the FIT kernel")
@@ -155,13 +155,27 @@ def verify_initramfs(path, kernel, wireless=False, modem=False):
             require(any(Path(name).name.startswith(lib) for name in paths),
                     f"modem initramfs is missing {lib}")
         modules += ("mhi_net", "qrtr_mhi", "qrtr", "rmnet")
+    if acceleration:
+        for name in ('etc/init.d/nss-wifi', 'etc/rc.d/S19nss-wifi',
+                     'usr/share/nss-wifi/flowtable.sh', 'etc/uci-defaults/90-nss-wifi-flowtable',
+                     'etc/init.d/zram', 'etc/rc.d/S15zram',
+                     'lib/firmware/qca-nss0-retail.bin', 'lib/firmware/qca-nss0-retail-12.5.bin'):
+            require(bool(entries.get(name)), f"acceleration initramfs is missing {name}")
+        overlay = Path(__file__).resolve().parents[1] / 'devices/oppo_ckb01/files'
+        for name in ('etc/config/nss-wifi', 'etc/hotplug.d/iface/95-ckb01-nss-flowtable'):
+            require(entries.get(name) == (overlay / name).read_bytes(),
+                    f"acceleration initramfs has stale or missing {name}")
+        require('etc/modules.d/55-ath11k' not in paths and
+                'etc/modules.d/ath11k-ahb' not in paths,
+                'ath11k must be probed by S19nss-wifi, not early autoload')
+        modules += ('nss_wifi_drv', 'tun', 'nft_tproxy', 'nft_socket', 'zram')
     for module in modules:
         require(any(Path(name).name.replace("-", "_") in (f"{module}.ko", f"{module}.ko.zst", f"{module}.ko.gz")
                     for name in paths), f"initramfs is missing {module}")
     return paths
 
 
-def verify_board(dtb, wireless=False):
+def verify_board(dtb, wireless=False, acceleration=False):
     require("oppo,ckb01" in prop(dtb, "/", "compatible").split(),
             "embedded DT compatible is not oppo,ckb01")
     require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
@@ -215,7 +229,44 @@ def verify_board(dtb, wireless=False):
                     f"wireless DT has the wrong 512MB reserved-memory region at {address:#x}")
 
 
-def verify_fit(fit, initramfs, work, wireless=False, modem=False):
+    if acceleration:
+        regions = [prop(dtb, f"/reserved-memory/{name}", "reg", "x")
+                   for name in children(dtb, "/reserved-memory")]
+        require([0, 0x40000000, 0, 0x1000000] in regions,
+                'NSS must retain the 16MiB reservation below the kernel')
+        for node, core in (('/soc/nss@40000000', 0), ('/soc/nss@40800000', 1)):
+            require(prop(dtb, node, 'compatible') == 'qcom,nss', 'missing NSS DT core')
+            require(prop(dtb, node, 'qcom,id', 'x') == [core], 'wrong NSS core id')
+            if core == 1:
+                require(prop(dtb, node, 'status') == 'disabled', 'NSS core1 must remain disabled')
+            else:
+                try:
+                    status = prop(dtb, node, 'status')
+                except ValueError:
+                    status = 'okay'
+                require(status in ('okay', 'ok'), 'NSS core0 is disabled')
+                require(prop(dtb, node, 'qcom,load-addr', 'x') == [0x40000000],
+                        'NSS core0 load address must stay below the kernel')
+        refs = prop(dtb, '/soc/nss-common', 'memory-region', 'x')
+        matching = [f"/reserved-memory/{name}" for name in children(dtb, '/reserved-memory')
+                    if prop(dtb, f"/reserved-memory/{name}", 'reg', 'x') == [0, 0x40000000, 0, 0x1000000]]
+        require(len(matching) == 1 and prop(dtb, matching[0], 'phandle', 'x') == refs,
+                'NSS common must reference the reserved 16MiB')
+
+
+def boot_safety(fit, kernel):
+    footprint = max(len(kernel), struct.unpack_from('<Q', kernel, 16)[0])
+    return {
+        'kernel_footprint_bytes': footprint,
+        'fit_size_bytes': fit.stat().st_size,
+        'kernel_buffer_safe': 0x41000000 + footprint < 0x44000000,
+        'fit_buffer_safe': 0x44000000 + fit.stat().st_size < 0x4A400000,
+        # Reserve 1MiB for the FAT metadata and directory in the stock 35MiB image.
+        'stock_fat_35m_fits': fit.stat().st_size <= 34 * 1024 * 1024,
+    }
+
+
+def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False):
     require(prop(fit, "/configurations", "default") == "config@1", "FIT default must be config@1")
     config = "/configurations/config@1"
     kernel_node = prop(fit, config, "kernel")
@@ -260,9 +311,12 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False):
             "FIT buffer reaches the stock reserved-memory area at 0x4a400000")
     dtb = work / "ckb01.dtb"
     dtb.write_bytes(payloads[fdt_node])
-    verify_board(dtb, wireless)
-    paths = verify_initramfs(initramfs, kernel, wireless, modem)
+    verify_board(dtb, wireless, acceleration)
+    paths = verify_initramfs(initramfs, kernel, wireless, modem, acceleration)
     return dtb, paths, {
+        **boot_safety(fit, kernel),
+        "acceleration": {"enabled": acceleration, "core": 0 if acceleration else None,
+                         "cellular_validation": "pending", "wifi_validation": "pending"},
         "board": "oppo,ckb01", "hardware_validation": "not performed",
         "kernel_load": "0x41000000", "kernel_entry": "0x41000000",
         "kernel_footprint_bytes": footprint, "fit_size_bytes": fit.stat().st_size,
@@ -277,12 +331,20 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False):
     }
 
 
-def package(source, initramfs, output, wireless=False, modem=False):
+def package(source, initramfs, output, wireless=False, modem=False, acceleration=False):
     with tempfile.TemporaryDirectory(prefix="ckb01-package-") as temporary:
         work = Path(temporary)
         fit = work / IMAGE_NAME
         shutil.copyfile(source, fit)
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem)
+        output.mkdir(parents=True, exist_ok=True)
+        command('dumpimage', '-T', 'flat_dt', '-p', 0, '-o', work / 'safety-kernel.gz', fit)
+        try:
+            safety_kernel = gzip.decompress((work / 'safety-kernel.gz').read_bytes())
+            safety = boot_safety(fit, safety_kernel)
+        except (OSError, zlib.error, struct.error, EOFError) as error:
+            safety = {'kernel_buffer_safe': False, 'error': str(error)}
+        (output / 'boot-safety.json').write_text(json.dumps(safety, indent=2) + '\n')
+        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration)
         alias = "/configurations/config@hk09"
         if "config@hk09" not in children(fit, "/configurations"):
             command("fdtput", "-c", fit, alias)
@@ -290,7 +352,7 @@ def package(source, initramfs, output, wireless=False, modem=False):
                             ("kernel", "kernel@1"), ("fdt", "fdt@1")):
             command("fdtput", "-t", "s", fit, alias, name, value)
         # Tree growth must preserve payload bytes and their hashes.
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem)
+        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration)
         command("dumpimage", "-l", fit)
         (work / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")
         (work / "initramfs-files.txt").write_text("\n".join(sorted(paths)) + "\n")
@@ -314,9 +376,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--wireless", action="store_true", help="require CKB01 ath11k DT, BDF and runtime contents")
     parser.add_argument("--modem", action="store_true", help="require native MHI QMI/QRTR tools and dependencies")
+    parser.add_argument("--acceleration", action="store_true", help="require CKB01 NSS/PPE deployment contents")
     args = parser.parse_args()
     try:
-        package(args.fit, args.initramfs, args.output, args.wireless, args.modem)
+        package(args.fit, args.initramfs, args.output, args.wireless, args.modem, args.acceleration)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"CKB01 FIT validation failed: {error}\n")
 

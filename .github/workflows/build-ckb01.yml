@@ -197,10 +197,11 @@ jobs:
                          'PACKAGE_kmod-rmnet', 'PACKAGE_kmod-qrtr-mhi', 'PACKAGE_kmod-mhi-net',
                          'LIBQMI_WITH_QRTR_GLIB', 'LIBQMI_COLLECTION_FULL',
                          'PACKAGE_libffi', 'PACKAGE_luci-proto-modemmanager',
-                         'PACKAGE_modemmanager', 'PACKAGE_modemmanager-rpcd'):
+                         'PACKAGE_modemmanager', 'PACKAGE_modemmanager-rpcd',
+                         'PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI',
+                         'NSS_FIRMWARE_VERSION_12_5', 'PACKAGE_zram-swap',
+                         'PACKAGE_kmod-tun', 'PACKAGE_kmod-nft-tproxy', 'PACKAGE_kmod-nft-socket'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
-          for symbol in ('PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI'):
-              assert f'CONFIG_{symbol}=y' not in lines, f'Unexpected {symbol}'
           PY
           then
             echo '::warning title=CKB01 configuration validation::Configuration checks failed; compilation and uploads continue.'
@@ -299,6 +300,7 @@ jobs:
           cp logs/source-versions.txt logs/config.buildinfo artifacts/
           cp builder/docs/en/CKB01_USB_BRINGUP.md artifacts/README.md
           cp builder/docs/cn/CKB01_WIFI_PORTING.md artifacts/
+          cp builder/docs/cn/CKB01_NSS_PPE.md artifacts/
           cp builder/docs/cn/CKB01_SDX55_PORTING.md artifacts/
           cp builder/docs/cn/CKB01_MHI_MAINLINE.md artifacts/
           cp builder/packages/ckb01-modem/files/endpoint-evidence.json artifacts/
@@ -339,13 +341,13 @@ jobs:
           else
             sha256sum "${fits[0]}" "${ramdisks[0]}" | tee logs/verification-inputs.sha256
             if python3 builder/scripts/ckb01-fit.py "${fits[0]}" \
-              --initramfs "${ramdisks[0]}" --wireless --modem --output artifacts 2>&1 | tee logs/fit-validation.log; then
+              --initramfs "${ramdisks[0]}" --wireless --modem --acceleration --output artifacts 2>&1 | tee logs/fit-validation.log; then
               echo 'FIT validation passed.'
             else
               validation_status=${PIPESTATUS[0]}
               echo "::warning title=CKB01 FIT validation::FIT checks failed (exit ${validation_status}); raw FIT retained and packaging will continue. See fit-validation.log."
               echo "- FIT validation failed with exit ${validation_status}; raw FIT retained and packaging continued. See uploaded build logs." >> "$GITHUB_STEP_SUMMARY"
-              printf 'FIT validation failed with exit %s. This file accompanies the original compiled FIT, preserved as uimage-initramfs.itb. See fit-validation.log in the build logs.\n' "$validation_status" > artifacts/UNVALIDATED-FIT.txt
+              printf 'NOT DEPLOYABLE UNTIL VALIDATED. FIT validation failed with exit %s. This file accompanies the original compiled FIT, preserved as uimage-initramfs.itb. See fit-validation.log in the build logs.\n' "$validation_status" > artifacts/UNVALIDATED-FIT.txt
             fi
           fi
           (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \
@@ -361,6 +363,8 @@ jobs:
             echo '- APs: Air5-2G / Air5-5G; key Air5-OpenWrt; calibration read from unit ART'
             echo '- SDX55 management: ckb01-oem exec/pull/push; ckb01-adb enable/shell/disable (on demand, no automatic EDL/reboot)'
             echo '- SDX55: OEM 14-slot MHI, mainline core RX, no-M3, first fault retained without automatic recovery; management/QMI14/QRTR gate before data.'
+            echo '- NSS core0 / PPE enabled; pool=10240, payloads=4096; zram=128MiB. Wi-Fi hardware acceptance pending; cellular auto-dial remains off.'
+            echo '- TUN/TPROXY kernel dependencies included; proxy policy integration and cellular acceleration traffic acceptance pending.'
             echo '- New-firmware transport/data/reliability acceptance pending; this build has not been flashed by the workflow.'
             echo '- FIT includes RAM recovery; complete dual-partition IMG uses persistent AIR5ROOT when available. Hardware validation pending.'
             if [[ -f artifacts/fit-report.json ]]; then

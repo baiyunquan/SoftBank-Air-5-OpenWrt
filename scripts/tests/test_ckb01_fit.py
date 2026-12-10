@@ -63,7 +63,7 @@ class Ckb01FitTests(unittest.TestCase):
     def make_fit(self, *, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
-                 wrong_status_led=False):
+                 wrong_status_led=False, acceleration=False, missing_nss=False, bad_nss_memory=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -119,6 +119,22 @@ class Ckb01FitTests(unittest.TestCase):
                         name = "usr/lib/ckb01-oem/runtime/" + entry.name
                         paths.append(name)
                         contents[name] = runtime.extractfile(entry).read()
+        if acceleration:
+            acceleration_files = [
+                'etc/init.d/nss-wifi', 'etc/rc.d/S19nss-wifi',
+                'usr/share/nss-wifi/flowtable.sh', 'etc/uci-defaults/90-nss-wifi-flowtable',
+                'etc/init.d/zram', 'etc/rc.d/S15zram',
+                'lib/firmware/qca-nss0-retail.bin', 'lib/firmware/qca-nss0-retail-12.5.bin',
+                *[f'lib/modules/6.18/{name}.ko' for name in
+                  ('nss-wifi-drv','tun','nft_tproxy','nft_socket','zram')],
+            ]
+            paths += acceleration_files
+            contents.update({name: b'acceleration payload' for name in acceleration_files})
+            for name in ('etc/config/nss-wifi','etc/hotplug.d/iface/95-ckb01-nss-flowtable'):
+                paths.append(name)
+                contents[name]=(PACKAGER.parents[1]/'devices/oppo_ckb01/files'/name).read_bytes()
+            if missing_nss:
+                paths.remove('lib/modules/6.18/nss-wifi-drv.ko')
         archive = cpio(paths, contents)
         if compressed_initramfs:
             archive = subprocess.run(["zstd", "-q", "-c"], input=archive, capture_output=True,
@@ -140,6 +156,10 @@ class Ckb01FitTests(unittest.TestCase):
                    ("mobile-blue", "blue:mobile", 18), ("signal1-blue", "blue:signal1", 0),
                    ("signal2-blue", "blue:signal2", 19), ("signal3-blue", "blue:signal3", 20),
                    ("signal-red", "red:signal", 51)]
+        nss_memory = 'nss_mem: memory@40000000 { reg = <0 0x40000000 0 0x1000000>; no-map; };' if acceleration and not bad_nss_memory else ''
+        nss_nodes = '''nss-common { compatible = "qcom,nss-common"; memory-region = <&nss_mem>; };
+        nss@40000000 { compatible = "qcom,nss"; qcom,id = <0>; qcom,load-addr = <0x40000000>; };
+        nss@40800000 { compatible = "qcom,nss"; qcom,id = <1>; status = "disabled"; };''' if acceleration and not bad_nss_memory else ''
         leds = "\n".join(f'{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
                          for name, label, pin in led_map)
         (self.work / "board.dts").write_text(f'''/dts-v1/;
@@ -152,12 +172,14 @@ class Ckb01FitTests(unittest.TestCase):
     memory@40000000 {{ device_type = "memory"; reg = <0 0x40000000 0 0x20000000>; }};
     reserved-memory {{
         #address-cells = <2>; #size-cells = <2>; ranges;
+        {nss_memory}
         wcnss@4b000000 {{ reg = <0 0x4b000000 0 0x3700000>; no-map; }};
         q6-etr@4e700000 {{ reg = <0 0x4e700000 0 0x100000>; no-map; }};
         m3@4e800000 {{ reg = <0 0x4e800000 0 0x100000>; no-map; }};
     }};
     soc@0 {{
         #address-cells = <1>; #size-cells = <1>; ranges;
+        {nss_nodes}
         tlmm: pinctrl@1000000 {{ reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>; }};
         interrupt-controller@b000000 {{
             #address-cells = <1>; #size-cells = <1>;
@@ -218,12 +240,33 @@ class Ckb01FitTests(unittest.TestCase):
         subprocess.run(["mkimage", "-f", str(self.work / "image.its"), str(self.source)],
                        cwd=self.work, check=True, capture_output=True)
 
-    def package(self, wireless=False, modem=False):
+    def package(self, wireless=False, modem=False, acceleration=False):
         return subprocess.run([sys.executable, str(PACKAGER), str(self.source),
                                "--initramfs", str(self.initramfs), "--output", str(self.work / "out"),
                                *(["--wireless"] if wireless else []),
-                               *(["--modem"] if modem else [])],
+                               *(["--modem"] if modem else []),
+                               *(["--acceleration"] if acceleration else [])],
                               text=True, capture_output=True)
+
+    def test_accelerated_fit_checks_contents_and_reserved_memory(self):
+        self.make_fit(wireless=True, acceleration=True)
+        r=self.package(wireless=True,acceleration=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+        report=(self.work/'out/fit-report.json').read_text()
+        self.assertIn('"core": 0',report)
+        self.assertIn('"stock_fat_35m_fits": true',report)
+
+    def test_acceleration_rejects_missing_module(self):
+        self.make_fit(wireless=True,acceleration=True,missing_nss=True)
+        r=self.package(wireless=True,acceleration=True)
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn('nss_wifi_drv',r.stderr)
+
+    def test_acceleration_rejects_missing_nss_reservation(self):
+        self.make_fit(wireless=True,acceleration=True,bad_nss_memory=True)
+        r=self.package(wireless=True,acceleration=True)
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn('NSS',r.stderr)
 
     def test_modem_package_requires_actual_diag_reader(self):
         self.make_fit(modem=True, missing_diag=True)
@@ -316,7 +359,7 @@ class Ckb01FitTests(unittest.TestCase):
 
     def workflow_package(self, *, misplaced=False):
         """Execute the actual CI step with the Linux 6.18 Kbuild output name."""
-        self.make_fit(wireless=True, compressed_initramfs=True, modem=True)
+        self.make_fit(wireless=True, compressed_initramfs=True, modem=True, acceleration=True)
         workspace = self.work / "workspace"
         workspace.mkdir()
         repo = PACKAGER.parents[1]
