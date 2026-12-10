@@ -40,7 +40,9 @@ endef
 define Package/ckb01-oem-tools/install
 	$(INSTALL_DIR) $(1)/root/backup-itb
 	$(INSTALL_BIN) ./files/install-itb.sh $(1)/root/backup-itb/install.sh
+	$(INSTALL_BIN) ./files/upgrade-sdx55.sh $(1)/root/backup-itb/upgrade-sdx55.sh
 	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/sbin $(1)/lib/functions $(1)/usr/lib/ckb01-oem/runtime $(1)/usr/share/ckb01-oem $(1)/usr/libexec $(1)/etc/init.d $(1)/etc/rc.d
+	$(INSTALL_BIN) ./files/upgrade-sdx55.sh $(1)/usr/sbin/ckb01-sdx55-upgrade
 	$(CP) $(PKG_BUILD_DIR)/runtime/. $(1)/usr/lib/ckb01-oem/runtime/
 	$(INSTALL_BIN) ./files/oatprsync $(1)/usr/bin/oatprsync
 	$(INSTALL_BIN) ./files/ckb01-oem $(1)/usr/sbin/ckb01-oem

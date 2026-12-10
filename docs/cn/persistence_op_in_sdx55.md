@@ -63,7 +63,24 @@
 
 ## 四、 完整制作与部署步骤
 
-### 第一步：在电脑离线制作并校验 `air5-rw.img`
+### 方法 A（推荐）：直接在 `boot+root` U 盘系统内一键升级 SDX55
+
+新版 `boot+root` 镜像（`air5-ckb01-usb.img.gz`）自带匹配内核的 `/boot/uimage-initramfs.itb` 与完整根目录 `/`，并由 `ckb01-oem-tools` 内置脚本 **`/usr/sbin/ckb01-sdx55-upgrade`**（同时位于 **`/root/backup-itb/upgrade-sdx55.sh`**）：
+
+1. 插入新的 `boot+root` U 盘冷启动进入 OpenWrt（`ssh root@192.168.5.1`）。
+2. 直接执行一条命令（自动校验 `/boot/uimage-initramfs.itb`、打包当前 `/` 为无日志 110 MiB `AIR5ROOT` 镜像、更新 SDX55 `ipqimage.bin` 与 `/data/air5-openwrt/`）：
+
+```sh
+ckb01-sdx55-upgrade
+# 或先试跑只打包校验不写入 SDX55：
+# ckb01-sdx55-upgrade --dry-run
+```
+
+> 若使用的是较早未内置该命令的旧版 `boot+root` U 盘，可直接把仓库中的 [`packages/ckb01-oem-tools/files/upgrade-sdx55.sh`](../../packages/ckb01-oem-tools/files/upgrade-sdx55.sh) 上传到路由器 `/usr/sbin/ckb01-sdx55-upgrade` 并 `chmod +x` 后直接运行（脚本已内嵌 SDX55 端控制文件，单文件独立运行）。
+
+3. 看到 `UPGRADE_VERIFIED_NO_REBOOT` 后，**断电、拔掉 U 盘、重新通电**即可从 SDX55 NAND 启动新版本持久化系统。
+
+### 方法 B：在电脑离线制作并校验 `air5-rw.img`（手动步骤）
 
 仓库已提供打包脚本 [scripts/ckb01-sdx55-rw-image.py](../../scripts/ckb01-sdx55-rw-image.py)，会在同一个 `fakeroot` 会话中解包并生成 `ext4`，保证 `/usr/share/acl.d/wpad_acl.json` 等文件属主严格为 `0:0`（`root:root`，否则 `ubusd` 与 `wpad` Wi-Fi 会启动失败）：
 

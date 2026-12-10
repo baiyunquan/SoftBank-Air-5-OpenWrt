@@ -309,7 +309,11 @@ jobs:
           cp builder/docs/cn/persistence.md artifacts/persistence_cn.md
           cp builder/docs/jp/persistence.md artifacts/persistence_jp.md
           cp builder/docs/en/persistence.md artifacts/persistence_en.md
+          cp builder/docs/cn/persistence_op_in_sdx55.md artifacts/persistence_op_in_sdx55_cn.md
+          cp builder/docs/jp/persistence_op_in_sdx55.md artifacts/persistence_op_in_sdx55_jp.md
+          cp builder/docs/en/persistence_op_in_sdx55.md artifacts/persistence_op_in_sdx55_en.md
           cp builder/packages/ckb01-oem-tools/files/install-itb.sh artifacts/install-itb.sh
+          cp builder/packages/ckb01-oem-tools/files/upgrade-sdx55.sh artifacts/upgrade-sdx55.sh
           cp builder/devices/oppo_ckb01/firmware/provenance.json artifacts/bdf-provenance.json
           cp builder/packages/ckb01-oem-tools/vendor/provenance.json artifacts/oem-runtime-provenance.json
           cp builder/packages/ckb01-oem-tools/payload/provenance.json artifacts/oem-adb-payload-provenance.json

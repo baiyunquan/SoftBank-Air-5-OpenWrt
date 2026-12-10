@@ -63,7 +63,24 @@ SDX55 のパーティション署名・検証調査に基づく安全境界：
 
 ## 四、 ビルドおよびデプロイ手順
 
-### ステップ 1：PC 上で `air5-rw.img` をオフライン生成・検証する
+### 方法 A（推奨）：`boot+root` USB 起動システム内からワンクリックで SDX55 をアップグレード
+
+新しい `boot+root` イメージ（`air5-ckb01-usb.img.gz`）には一致する `/boot/uimage-initramfs.itb` と `/` が同梱されており、`ckb01-oem-tools` パッケージの **`/usr/sbin/ckb01-sdx55-upgrade`**（および **`/root/backup-itb/upgrade-sdx55.sh`**）を使って単一コマンドで SDX55 を更新できます：
+
+1. 新しい `boot+root` USB メモリを挿してコールドブートし、`ssh root@192.168.5.1` でログインします。
+2. 次の 1 コマンドを実行します（`/boot/uimage-initramfs.itb` の自動検証、実行中 `/` からの 110 MiB ジャーナル無し `AIR5ROOT` 生成、SDX55 `ipqimage.bin` および `/data/air5-openwrt/` の一括更新まで全自動で行います）：
+
+```sh
+ckb01-sdx55-upgrade
+# SDX55 へ書き込まず事前検証のみ行う場合：
+# ckb01-sdx55-upgrade --dry-run
+```
+
+> まだこのスクリプトを含まない既存の `boot+root` USB を使う場合は、リポジトリ内の [`packages/ckb01-oem-tools/files/upgrade-sdx55.sh`](../../packages/ckb01-oem-tools/files/upgrade-sdx55.sh) をルータにコピーして実行するだけでも単体で動作します（SDX55 側スクリプトを自己内蔵しています）。
+
+3. `UPGRADE_VERIFIED_NO_REBOOT` を確認後、**電源を切って USB メモリを抜き、再通電**すると SDX55 NAND から新バージョンで起動します。
+
+### 方法 B：PC 上で `air5-rw.img` をオフライン生成・検証する（手動手順）
 
 リポジトリ内の [scripts/ckb01-sdx55-rw-image.py](../../scripts/ckb01-sdx55-rw-image.py) は、単一の `fakeroot` セッション内で展開と `mkfs.ext4` を実行し、`/usr/share/acl.d/wpad_acl.json` などの所有者を `0:0`（`root:root`）に保ちます（非 root 所有になると `ubusd` と Wi-Fi `wpad` が失敗します）：
 

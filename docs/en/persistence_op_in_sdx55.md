@@ -63,7 +63,24 @@ Based on partition authentication verification:
 
 ## 4. Build & Deployment Steps
 
-### Step 1: Build and Verify `air5-rw.img` Offline
+### Option A (Recommended): One-Click Upgrade Inside a Booted `boot+root` USB System
+
+Standard `boot+root` images (`air5-ckb01-usb.img.gz`) already bundle the matching `/boot/uimage-initramfs.itb` and `/` rootfs, and `ckb01-oem-tools` provides **`/usr/sbin/ckb01-sdx55-upgrade`** (also installed at **`/root/backup-itb/upgrade-sdx55.sh`**):
+
+1. Boot from the new `boot+root` USB drive and log in (`ssh root@192.168.5.1`).
+2. Run a single command (automatically reads `/boot/uimage-initramfs.itb`, packs `/` into a 110 MiB journal-less `AIR5ROOT` disk image, updates SDX55 `ipqimage.bin`, and deploys `/data/air5-openwrt/` + SDX55 USB mode scripts):
+
+```sh
+ckb01-sdx55-upgrade
+# Or verify packaging locally without writing to SDX55:
+# ckb01-sdx55-upgrade --dry-run
+```
+
+> On an older `boot+root` USB image that does not yet include this command, simply copy [`packages/ckb01-oem-tools/files/upgrade-sdx55.sh`](../../packages/ckb01-oem-tools/files/upgrade-sdx55.sh) to the router and run it—the SDX55 payload scripts are embedded inside so it works standalone.
+
+3. After `UPGRADE_VERIFIED_NO_REBOOT`, **power off, unplug the USB stick, and power back on** to boot the updated persistent NAND system.
+
+### Option B: Build and Verify `air5-rw.img` Offline on a Host PC
 
 Use [scripts/ckb01-sdx55-rw-image.py](../../scripts/ckb01-sdx55-rw-image.py), which unpacks the rootfs tarball and creates the ext4 filesystem inside a **single `fakeroot` session** so `/usr/share/acl.d/wpad_acl.json` keeps `uid/gid 0:0` (non-root ACLs break `ubusd` and Wi-Fi `wpad`):
 
