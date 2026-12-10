@@ -1,0 +1,8 @@
+# The NSS service reads these before probing ath11k_ahb.
+config general 'general'
+ option offload '1'
+ option firmware '12.5'
+ list param 'pool_low=2048'
+ list param 'pool_size=10240'
+ list param 'payloads=4096'
+ list param 'radio_bufs=4096'

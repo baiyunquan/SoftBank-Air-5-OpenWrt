@@ -96,6 +96,23 @@ done
   done
  done
 } >"$work/mhi-host-contexts.txt" 2>&1
+# Passive NSS/PPE snapshots only: wifili_start and boot control can have side effects.
+capture flowtable nft list flowtable inet fw4 ft
+capture meminfo cat /proc/meminfo
+capture swaps cat /proc/swaps
+capture zram sh -c 'cat /sys/block/zram*/mm_stat 2>/dev/null'
+{
+ for core in /sys/kernel/debug/*.nss; do
+  [ -d "$core" ] || continue
+  for name in flows redir; do
+   [ ! -r "$core/$name" ] || { echo "$core/$name"; cat "$core/$name"; }
+  done
+ done
+ for name in /sys/module/nss_wifi_drv/parameters/* /sys/module/ath11k/parameters/nss_offload /sys/module/ath11k/parameters/frame_mode; do
+  [ ! -r "$name" ] || { echo "$name"; cat "$name"; }
+ done
+ cat /sys/kernel/debug/3a000000.ppe/offload 2>/dev/null || true
+} >"$work/acceleration.txt" 2>&1
 art=$(ckb01_find_art_chardev)
 if [ -n "$art" ] && [ -r "$art" ]; then
 	capture art-sha256 sha256sum "$art"

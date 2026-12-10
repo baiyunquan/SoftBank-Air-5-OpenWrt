@@ -1,0 +1,11 @@
+#!/bin/sh
+# Reuse the pinned upstream raw-IP flowtable include after netifd changes.
+. /lib/functions/system.sh
+[ "$(board_name)" = oppo,ckb01 ] || exit 0
+[ -x /usr/share/nss-wifi/flowtable.sh ] || exit 0
+case "$INTERFACE" in cellular|cellular_4|cellular_6) ;; *) exit 0;; esac
+case "$ACTION" in
+ ifup|ifupdate) /usr/share/nss-wifi/flowtable.sh ;;
+ ifdown) fw4 reload ;;
+esac
+exit 0
