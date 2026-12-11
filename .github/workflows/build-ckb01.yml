@@ -200,6 +200,7 @@ jobs:
                          'PACKAGE_modemmanager', 'PACKAGE_modemmanager-rpcd',
                          'PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI',
                          'NSS_FIRMWARE_VERSION_12_5', 'PACKAGE_zram-swap',
+                         'PACKAGE_kmod-inet-diag', 'PACKAGE_kmod-netlink-diag',
                          'PACKAGE_kmod-tun', 'PACKAGE_kmod-nft-tproxy', 'PACKAGE_kmod-nft-socket'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
           PY

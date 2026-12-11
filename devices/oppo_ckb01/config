@@ -49,6 +49,9 @@ CONFIG_ATH11K_NSS_WIFI=y
 CONFIG_NSS_FIRMWARE_VERSION_12_5=y
 CONFIG_PACKAGE_kmod-nft-offload=y
 CONFIG_PACKAGE_zram-swap=y
+# Required by HomeProxy's socket diagnostics dependencies.
+CONFIG_PACKAGE_kmod-inet-diag=y
+CONFIG_PACKAGE_kmod-netlink-diag=y
 # Permit later installation of TUN/TPROXY userspace without mismatched kmods.
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
