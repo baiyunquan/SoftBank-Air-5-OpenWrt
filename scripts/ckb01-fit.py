@@ -166,7 +166,8 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                      'lib/firmware/qca-nss0-retail.bin', 'lib/firmware/qca-nss0-retail-12.5.bin'):
             require(bool(entries.get(name)), f"acceleration initramfs is missing {name}")
         overlay = Path(__file__).resolve().parents[1] / 'devices/oppo_ckb01/files'
-        for name in ('etc/config/nss-wifi', 'etc/hotplug.d/iface/95-ckb01-nss-flowtable'):
+        for name in ('etc/config/nss-wifi', 'etc/hotplug.d/iface/95-ckb01-nss-flowtable',
+                     'etc/hotplug.d/net/30-ckb01-mhi-irq'):
             require(entries.get(name) == (overlay / name).read_bytes(),
                     f"acceleration initramfs has stale or missing {name}")
         require('etc/modules.d/55-ath11k' not in paths and

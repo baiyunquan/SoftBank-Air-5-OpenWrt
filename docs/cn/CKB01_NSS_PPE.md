@@ -7,9 +7,10 @@
 ## 路径与默认值
 
 - 有线转发由现有 PPE/EDMA 和 fw4 flowtable 处理。
-- 双频 ath11k 使用 NSS core0，core1 关闭。S09 校验本机 ART，S19 nss-wifi 决定并启动数据路径，S95 配置 AP。
-- 蜂窝保持既有 QMAP_V5 / mux128 / rmnet / netifd 认领流程。NSS redir 的目标是 `rmnet_data0`，不是管理口 `mhi_swip0` 或 QMAP 下层 `mhi_hwip0`。
-- `cellular.auto=0`，本轮不自动拨号，蜂窝加速流量尚未验收。接口上线复用上游 flowtable helper，下线重载 fw4 清理旧表项。
+- 双频 ath11k 使用 NSS core0，core1 关闭。S09 校验本机 ART，S19 nss-wifi 决定并启动数据路径，S95 配置 AP。`br-lan` MAC 写入 `br-lan` `device` 段，而非仅设置在 `lan` 接口段。
+- 蜂窝保持既有 QMAP_V5 / mux128 / rmnet / netifd 认领流程。`ckb01-modem` 在拉起 `rmnet_data0` 后启用 `ethtool -K rx on tx on` 硬件校验和卸载，并通过 `/etc/hotplug.d/net/30-ckb01-mhi-irq` 将 MHI PCIe MSI 中断分散绑定到 CPU2/CPU3。
+- `patches/tree/ckb01/0011-nss-wifi-drv-rmnet-redir.patch` 仅针对 `rtnl_link_ops->kind == "rmnet"` 放行 `nss_redir`（严格排除 `mhi_hwip0` 与 `mhi_swip0`），为裸 IP 设备提供有效虚拟 6 字节 MAC，并在重定向期间关闭 GRO 以确保下行转发至 NSS core0。
+- `cellular.auto=0`，本轮不自动拨号。接口上线复用上游 flowtable helper，下线重载 fw4 清理旧表项；蜂窝 IPv6 关闭 `masq6`（`masq6=0`）并开启 `odhcpd` NDP relay（`dhcp.lan.ndp='relay'`、`dhcp.cellular.ndp='relay'`），使原生路由 IPv6 流量可直接命中 NSS 硬件流表。
 - 新安装开启两项 flow offload，升级保留明确设置的开关。已有配置为 0 时，需按下文显式开启。
 
 512MB 初始配置使用 `/etc/config/nss-wifi` 的 `list param`：`pool_low=2048`、`pool_size=10240`、`payloads=4096`、`radio_bufs=4096`。zram 为 128MiB 逻辑容量、LZO；不是额外物理内存，不能换出 NSS/DMA 缓冲。参数实际内存及稳定性需实测，保留 ModemManager。

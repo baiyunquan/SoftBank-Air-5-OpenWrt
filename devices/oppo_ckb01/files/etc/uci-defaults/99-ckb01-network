@@ -52,7 +52,7 @@ uci -q batch <<EOF
 set network.lan.ipaddr='192.168.5.1'
 set network.lan.netmask='255.255.255.0'
 set network.lan.ip6assign='64'
-set network.lan.macaddr='$lan_mac'
+delete network.lan.macaddr
 set network.wan.proto='dhcp'
 set network.wan.metric='20'
 set network.wan6.metric='20'
@@ -66,12 +66,23 @@ set network.wan.macaddr='$wan_mac'
 set dhcp.lan.start='100'
 set dhcp.lan.limit='150'
 set dhcp.lan.ra_default='1'
+set dhcp.lan.ndp='relay'
+set dhcp.cellular=dhcp
+set dhcp.cellular.interface='cellular'
+set dhcp.cellular.ignore='1'
+set dhcp.cellular.master='1'
+set dhcp.cellular.ndp='relay'
 set system.@system[0].hostname='ckb01'
 commit network
 commit dhcp
 commit firewall
 commit system
 EOF
+for dev in $(uci -q show network | sed -n 's/^network\.\([^=]*\)=device$/\1/p'); do
+ [ "$(uci -q get "network.$dev.name")" = br-lan ] || continue
+ uci set "network.$dev.macaddr=$lan_mac"
+done
+uci commit network
 # Fresh installs enable offload; retain explicit choices on an existing root.
 for option in flow_offloading flow_offloading_hw; do
  if [ -z "$(uci -q get "firewall.@defaults[0].$option")" ]; then
@@ -82,10 +93,10 @@ done
 [ -n "$(uci -q get system.@system[0].zram_size_mb)" ] || uci set system.@system[0].zram_size_mb='128'
 [ -n "$(uci -q get system.@system[0].zram_comp_algo)" ] || uci set system.@system[0].zram_comp_algo='lzo'
 uci commit system
-# Preserve the existing WAN zone, enable IPv6 masquerade, and append cellular only once.
+# Preserve the existing WAN zone, use native routed IPv6 without NAT66, and append cellular only once.
 for zone in $(uci -q show firewall | sed -n 's/^firewall\.\([^=]*\)=zone$/\1/p'); do
  [ "$(uci -q get "firewall.$zone.name")" = wan ] || continue
- uci set "firewall.$zone.masq6=1"
+ uci set "firewall.$zone.masq6=0"
  uci -q del_list "firewall.$zone.network=cellular"
  uci add_list "firewall.$zone.network=cellular"
 done

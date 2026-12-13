@@ -256,7 +256,9 @@ ip() { echo "ip $*"; }
         net=(ROOT/'devices/oppo_ckb01/files/etc/uci-defaults/99-ckb01-network').read_text()
         self.assertIn("set network.lan.ip6assign='64'",net)
         self.assertIn("set dhcp.lan.ra_default='1'",net)
-        self.assertIn('masq6=1',net)
+        self.assertIn("set dhcp.lan.ndp='relay'",net)
+        self.assertIn("set dhcp.cellular.ndp='relay'",net)
+        self.assertIn('masq6=0',net)
     def test_preclaim_link_up_without_ip_succeeds(self):
         source=(ROOT/'packages/ckb01-modem/files/ckb01-update').read_text()
         stub=r'''

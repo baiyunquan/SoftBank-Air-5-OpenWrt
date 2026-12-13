@@ -134,7 +134,8 @@ class Ckb01FitTests(unittest.TestCase):
             ]
             paths += acceleration_files
             contents.update({name: b'acceleration payload' for name in acceleration_files})
-            for name in ('etc/config/nss-wifi','etc/hotplug.d/iface/95-ckb01-nss-flowtable'):
+            for name in ('etc/config/nss-wifi', 'etc/hotplug.d/iface/95-ckb01-nss-flowtable',
+                         'etc/hotplug.d/net/30-ckb01-mhi-irq'):
                 paths.append(name)
                 contents[name]=(PACKAGER.parents[1]/'devices/oppo_ckb01/files'/name).read_bytes()
             if missing_nss:

@@ -323,6 +323,13 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   spawn_ip(rmnet_up, &ok);
   if (!ok)
     goto cleanup;
+  bool csum_ok = false;
+  const char *csum[] = {"ethtool", "-K", CKB01_RMNET_IFNAME,
+                        "rx", "on", "tx", "on", NULL};
+  spawn_ip(csum, &csum_ok);
+  if (!csum_ok)
+    fprintf(stderr, "warning: failed to enable hardware checksum offload on %s\n",
+            CKB01_RMNET_IFNAME);
   {
     long before_cc = 0;
     bool have_cc = read_sysfs_num(data, "carrier_changes", 10, &before_cc);

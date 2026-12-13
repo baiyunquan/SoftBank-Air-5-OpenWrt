@@ -1,0 +1,150 @@
+From: SoftBank Air 5 OpenWrt <ckb01@local>
+Subject: [PATCH] nss-wifi-drv: support rmnet raw-IP devices in nss_redir
+
+Upstream rmnet_vnd_setup() leaves dev->addr_len = 0 and dev->dev_addr
+empty while storing a random 6-byte address in dev->perm_addr, and
+enables GRO via gro_cells_receive(). Restrict the addr_len == 0
+exception strictly to rtnl_link_ops kind "rmnet" (never mhi_hwip0 or
+mhi_swip0), carry a valid synthetic 6-byte MAC on nss_redir, and disable
+GRO while redirected so downlink TCP fits MTU 1500.
+
+---
+--- a/package/kernel/nss-wifi-drv/src/nss_drv.h
++++ b/package/kernel/nss-wifi-drv/src/nss_drv.h
+@@ -568,6 +568,7 @@
+ int nss_flow_init(void);
+ void nss_flow_exit(void);
+ bool nss_redir_bound(int ifindex);
++bool nss_redir_mac(int ifindex, u8 mac[ETH_ALEN]);
+ bool nss_redir_recv(struct nss_core *core, const struct n2h_descriptor *desc,
+ 		    struct sk_buff *skb);
+ void nss_redir_bind(struct nss_core *core);
+--- a/package/kernel/nss-wifi-drv/src/nss_redir.c
++++ b/package/kernel/nss-wifi-drv/src/nss_redir.c
+@@ -37,6 +37,7 @@
+ #include <linux/tcp.h>
+ #include <net/ip.h>
+ #include <net/ipv6.h>
++#include <net/rtnetlink.h>
+ 
+ #include "nss_drv.h"
+ 
+@@ -56,6 +57,7 @@
+ 	int n2h;		/* -1 until a running core gives the pair */
+ 	int h2n;
+ 	struct nf_hook_ops ops;	/* ahead of the flow table on the device */
++	u8 mac[ETH_ALEN];
+ 	bool eth;		/* frames are Ethernet, not bare IP */
+ 	bool gro;		/* GRO turned off here */
+ 	u64 inject;
+@@ -78,12 +80,25 @@
+ module_param_named(redir, nss_redir_enable, bool, 0644);
+ MODULE_PARM_DESC(redir, "carry raw-IP (cellular) devices and radios the firmware does not drive; read when a device comes up");
+ 
++static bool nss_redir_is_rmnet(const struct net_device *dev)
++{
++	return dev->type == ARPHRD_RAWIP && dev->rtnl_link_ops &&
++	       dev->rtnl_link_ops->kind &&
++	       !strcmp(dev->rtnl_link_ops->kind, "rmnet");
++}
++
+ static bool nss_redir_wanted(const struct net_device *dev)
+ {
+ 	/* The firmware routes in this namespace only; a device anywhere else
+ 	 * would have its frames forwarded by flows it does not belong to.
+ 	 */
+-	if (dev->addr_len != ETH_ALEN || !net_eq(dev_net(dev), &init_net))
++	if (!net_eq(dev_net(dev), &init_net))
++		return false;
++
++	if (nss_redir_is_rmnet(dev))
++		return true;
++
++	if (dev->addr_len != ETH_ALEN)
+ 		return false;
+ 
+ 	return dev->type == ARPHRD_RAWIP ||
+@@ -115,6 +130,20 @@
+ 	return false;
+ }
+ 
++bool nss_redir_mac(int ifindex, u8 mac[ETH_ALEN])
++{
++	int i;
++
++	for (i = 0; i < NSS_REDIR_MAX; i++)
++		if (READ_ONCE(nss_redir_tbl[i].ifindex) == ifindex &&
++		    READ_ONCE(nss_redir_tbl[i].n2h) >= 0) {
++			ether_addr_copy(mac, nss_redir_tbl[i].mac);
++			return true;
++		}
++
++	return false;
++}
++
+ static int nss_redir_config(struct nss_core *core, int if_num, int sibling,
+ 			    int nexthop, const u8 *mac)
+ {
+@@ -145,12 +174,10 @@
+ 		goto n2h;
+ 	}
+ 
+-	ret = nss_redir_config(core, n2h, h2n, NSS_INTERFACE_N2H,
+-			       r->dev->dev_addr);
++	ret = nss_redir_config(core, n2h, h2n, NSS_INTERFACE_N2H, r->mac);
+ 	if (ret)
+ 		goto h2n;
+-	ret = nss_redir_config(core, h2n, n2h, NSS_INTERFACE_ETH_RX,
+-			       r->dev->dev_addr);
++	ret = nss_redir_config(core, h2n, n2h, NSS_INTERFACE_ETH_RX, r->mac);
+ 	if (ret)
+ 		goto h2n;
+ 
+@@ -310,7 +337,7 @@
+ 
+ 	eth = skb_push(skb, ETH_HLEN);
+ 	if (!r->eth) {
+-		ether_addr_copy(eth->h_dest, skb->dev->dev_addr);
++		ether_addr_copy(eth->h_dest, r->mac);
+ 		ether_addr_copy(eth->h_source, nss_redir_peer);
+ 		eth->h_proto = proto;
+ 	}
+@@ -511,6 +538,13 @@
+ 
+ 		*r = (struct nss_redir){ .dev = dev, .n2h = -1, .h2n = -1,
+ 					 .eth = dev->type == ARPHRD_ETHER };
++		if (dev->addr_len == ETH_ALEN &&
++		    is_valid_ether_addr(dev->dev_addr))
++			ether_addr_copy(r->mac, dev->dev_addr);
++		else if (is_valid_ether_addr(dev->perm_addr))
++			ether_addr_copy(r->mac, dev->perm_addr);
++		else
++			eth_random_addr(r->mac);
+ 		/* A radio's device is usually a bridge port, and the receive
+ 		 * handler is the bridge's; the ingress hook alone takes its
+ 		 * packets.
+@@ -541,7 +575,7 @@
+ 	if (!core)
+ 		return;
+ 
+-	if (r->eth && !r->gro && (dev->wanted_features & NETIF_F_GRO)) {
++	if (!r->gro && (dev->wanted_features & NETIF_F_GRO)) {
+ 		dev->wanted_features &= ~NETIF_F_GRO;
+ 		netdev_update_features(dev);
+ 		r->gro = true;
+--- a/package/kernel/nss-wifi-drv/src/nss_flow.c
++++ b/package/kernel/nss-wifi-drv/src/nss_flow.c
+@@ -437,10 +437,10 @@
+ 	 * good as any.
+ 	 */
+ 	if (!is_valid_ether_addr(eth.h_dest) && out &&
+-	    out->type == ARPHRD_RAWIP && nss_redir_bound(out->ifindex)) {
+-		ether_addr_copy(eth.h_dest, out->dev_addr);
++	    out->type == ARPHRD_RAWIP &&
++	    nss_redir_mac(out->ifindex, eth.h_dest)) {
+ 		if (!is_valid_ether_addr(eth.h_source))
+-			ether_addr_copy(eth.h_source, out->dev_addr);
++			ether_addr_copy(eth.h_source, eth.h_dest);
+ 	}
+ 
+ 	if (!is_valid_ether_addr(eth.h_dest))
