@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "modem.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
@@ -12,6 +14,19 @@ static void stop_requested(int sig) {
 void modem_signals(void) {
   signal(SIGTERM, stop_requested);
   signal(SIGINT, stop_requested);
+}
+int modem_radio_lock(const char *path, unsigned wait_s) {
+  int fd = open(path, O_CREAT | O_RDWR, 0600);
+  if (fd < 0) return -1;
+  gint64 until = g_get_monotonic_time() + (gint64)wait_s * 1000000;
+  while (flock(fd, LOCK_EX | LOCK_NB)) {
+    if ((errno != EWOULDBLOCK && errno != EAGAIN) || modem_stopping ||
+        g_get_monotonic_time() >= until) {
+      close(fd); return -1;
+    }
+    g_usleep(100000);
+  }
+  return fd;
 }
 static gboolean cancel_poll(gpointer data) {
   Modem *m = data;

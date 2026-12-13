@@ -1,0 +1,7 @@
+{
+ "admin/network/ckb01-cell": {
+  "title": "CKB01 小区锁定", "order": 65,
+  "action": { "type": "view", "path": "ckb01/cell" },
+  "depends": { "acl": ["luci-app-ckb01-cell"] }
+ }
+}

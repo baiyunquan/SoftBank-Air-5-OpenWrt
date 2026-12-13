@@ -39,6 +39,7 @@ CONFIG_LIBQMI_COLLECTION_FULL=y
 CONFIG_PACKAGE_libffi=y
 # OEM command/file proxy plus on-demand, reversible SDX55 ADB management.
 CONFIG_PACKAGE_ckb01-oem-tools=y
+CONFIG_PACKAGE_luci-app-ckb01-modem=y
 CONFIG_PACKAGE_adb=y
 CONFIG_PACKAGE_coreutils-timeout=y
 CONFIG_PACKAGE_uboot-envtools=y

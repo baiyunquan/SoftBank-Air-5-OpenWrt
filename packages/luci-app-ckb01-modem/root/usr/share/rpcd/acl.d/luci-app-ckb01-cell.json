@@ -1,0 +1,7 @@
+{
+ "luci-app-ckb01-cell": {
+  "description": "Read NR cells and explicitly apply/clear CKB01 cell locks",
+  "read": { "ubus": { "ckb01.cell": ["status", "job"] } },
+  "write": { "ubus": { "ckb01.cell": ["start"] } }
+ }
+}

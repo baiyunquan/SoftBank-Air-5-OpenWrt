@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+umask 077
+job=/tmp/ckb01-cell-job.json
+lock=/tmp/ckb01-cell-job.lock
+error() { printf '{"ok":false,"error":"%s"}\n' "$1"; }
+case "$1" in
+list)
+ echo '{"status":{},"job":{},"start":{"action":"","pci":0,"arfcn":0,"scs":0,"band":0}}'
+ ;;
+call)
+ case "$2" in
+ status) ckb01-modem cell status ;;
+ job) if [ -r "$job" ]; then cat "$job"; else echo '{"state":"idle"}'; fi ;;
+ start)
+  read -r data
+  action=$(printf '%s' "$data" | jsonfilter -e '@.action')
+  set --
+  case "$action" in
+  scan|clear) ;;
+  lock)
+   for field in pci arfcn scs band; do
+    value=$(printf '%s' "$data" | jsonfilter -e "@.$field")
+    case "$value" in ''|*[!0-9]*) error 'invalid numeric target'; exit 0;; esac
+    [ "${#value}" -le 7 ] || { error 'target out of range'; exit 0; }
+    set -- "$@" "$value"
+   done
+   ;;
+  *) error 'unknown action'; exit 0;;
+  esac
+  if ! mkdir "$lock" 2>/dev/null; then
+   owner=$(cat "$lock/pid" 2>/dev/null)
+   case "$owner" in ''|*[!0-9]*) error 'cell operation already running'; exit 0;; esac
+   if kill -0 "$owner" 2>/dev/null; then error 'cell operation already running'; exit 0; fi
+   rm -f "$lock/pid"
+   if ! rmdir "$lock" 2>/dev/null || ! mkdir "$lock" 2>/dev/null; then error 'job owner changed'; exit 0; fi
+  fi
+  id="$(date +%s)-$$"
+  printf '{"id":"%s","state":"queued","action":"%s"}\n' "$id" "$action" > "$job.next"
+  mv "$job.next" "$job"
+  /usr/libexec/ckb01-cell-job "$id" "$action" "$@" >/tmp/ckb01-cell-worker.log 2>&1 </dev/null &
+  printf '{"ok":true,"id":"%s"}\n' "$id"
+  ;;
+ *) error 'unknown method';;
+ esac
+ ;;
+esac

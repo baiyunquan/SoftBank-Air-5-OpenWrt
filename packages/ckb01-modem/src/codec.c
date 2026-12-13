@@ -108,6 +108,15 @@ json_object *decode_body(unsigned service, const guint8 *p, size_t n,
     hex = hex_encode(v, len);
     json_object_object_add(tlvs, key, json_object_new_string(hex));
     g_free(hex);
+    if (ind && service == 3 && msg == 0x85 && t == 1) {
+      if (len != 4) {
+        why = "invalid NAS scan status";
+        goto bad;
+      }
+      result = true;
+      json_object_object_add(o, "scan_status", json_object_new_int64(le32(v)));
+      json_object_object_add(o, "ok", json_object_new_boolean(le32(v) == 0));
+    }
     if ((!ind && t == 2) || (ind && service == 36 && t == 1)) {
       if (len != (!ind ? 4U : 2U)) {
         why = "invalid result TLV";

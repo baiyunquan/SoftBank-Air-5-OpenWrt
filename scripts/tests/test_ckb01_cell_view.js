@@ -1,0 +1,22 @@
+/* Exercise the actual LuCI view with a small DOM/RPC adapter; no browser. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+class Element {
+ constructor(tag, attrs, children) { this.tag=tag;this.attrs=attrs||{};this.children=[];this.value='';this.disabled=!!this.attrs.disabled;this.replaceChildren(...(children||[])); }
+ replaceChildren(...nodes) { this.children=nodes.flat(); }
+ appendChild(node) { this.children.push(node); }
+}
+function E(tag, attrs, children) { if(Array.isArray(attrs)||typeof attrs==='string'){children=attrs;attrs={};}return new Element(tag,attrs,Array.isArray(children)?children:[children].filter(x=>x!==undefined)); }
+function find(root, predicate) { if(predicate(root))return root;for(const child of root.children||[]){if(child instanceof Element){const r=find(child,predicate);if(r)return r;}} }
+const calls=[],notices=[];let polling;let mockStatus={},mockJob={state:"queued"};
+const view={extend:x=>x},rpc={declare:spec=>(...args)=>{calls.push([spec.method,...args]);return Promise.resolve(spec.method==='start'?{ok:true,id:'next'}:spec.method==='job'?mockJob:mockStatus);}};
+const source=fs.readFileSync(path.join(__dirname,'../../packages/luci-app-ckb01-modem/htdocs/luci-static/resources/view/ckb01/cell.js'),'utf8');
+const app=new Function('view','rpc','poll','ui','E','L',source)(view,rpc,{add:fn=>{polling=fn;}},{addNotification:(a,b)=>notices.push(b)},E,{hasViewPermission:()=>true});
+const serving={ok:true,plmn:'46000',pci:0,arfcn:533070,nci:'21965684747',scs_khz:30,rsrp:-90};
+const root=app.render([{serving,lock:{lock_state:'unknown'}},{state:'complete',id:'scan1',action:'scan',result:{cells:[{pci:0,arfcn:533070,band:41,ncis:[serving.nci],plmns:['46000'],rsrp:null,scs_khz:null}]}}]);
+const choose=find(root,x=>x.tag==='button'&&x.children[0]==='选择');assert(choose);choose.attrs.click();
+const pci=find(root,x=>x.tag==='input'&&x.attrs.placeholder==='PCI 0–1007');assert.equal(pci.value,0);
+const scs=find(root,x=>x.tag==='select');assert.equal(scs.value,30);
+const apply=find(root,x=>x.tag==='button'&&x.children[0]==='锁定目标小区');
+(async()=>{await apply.attrs.click();assert.deepEqual(calls[0],['start','lock',0,533070,30,41]);scs.value='';await apply.attrs.click();assert.equal(notices.length,1);assert.equal(calls.filter(x=>x[0]==='start').length,1);mockStatus={serving,lock:{lock_state:'cell'},last_operation:{phase:'restoring_lock'}};mockJob={state:'running',action:'scan'};await polling();assert.equal(find(root,x=>x.attrs.role==='status').textContent,'正在恢复并核对原锁');mockJob={state:'failed',action:'scan',id:'failed-scan',result:{error:'restoration failed',cells:[]}};await polling();assert.equal(find(root,x=>x.attrs.role==='status').textContent,'任务失败：restoration failed');console.log('LuCI view: render, PCI zero, measured SCS, RPC arguments, missing-SCS rejection passed');})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -81,7 +81,11 @@ class Ckb01FitTests(unittest.TestCase):
                            "usr/sbin/uhttpd", "usr/share/ckb01-modem/heartbeat/index.html",
                            "etc/uci-defaults/98-ckb01-heartbeat",
                            "usr/share/ckb01-modem/mbn-sha256.json",
-                           "usr/share/ckb01-modem/endpoint-evidence.json"]
+                           "usr/share/ckb01-modem/endpoint-evidence.json",
+                           "usr/libexec/rpcd/ckb01.cell", "usr/libexec/ckb01-cell-job",
+                           "usr/share/rpcd/acl.d/luci-app-ckb01-cell.json",
+                           "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
+                           "www/luci-static/resources/view/ckb01/cell.js"]
             modem_paths += [f"usr/lib/{lib}.so.1" for lib in ("libqmi-glib", "libqrtr-glib", "libjson-c", "libglib-2.0", "libgio-2.0", "libgobject-2.0")]
             modem_paths += [f"lib/modules/6.18/{module}.ko" for module in ("mhi_net", "qrtr-mhi", "qrtr", "rmnet")]
             paths += modem_paths

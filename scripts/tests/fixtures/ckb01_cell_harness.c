@@ -1,0 +1,56 @@
+#include "modem.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static const char *scenario;
+static unsigned sets, clears;
+static guint8 identity[74];
+static bool active;
+static QmiMessage *scan_indication(unsigned cid) {
+ guint8 wire[]={1,23,0,0x80,3,1,4,0,0,0x85,0,11,0,1,4,0,0,0,0,0,0x17,1,0,0};
+ wire[5]=cid;GByteArray *raw=g_byte_array_new();g_byte_array_append(raw,wire,sizeof(wire));
+ QmiMessage *q=qmi_message_new_from_raw(raw,NULL);g_byte_array_unref(raw);assert(q);return q;
+}
+QmiMessage *__wrap_request(Modem *m,guint8 s,guint16 id,GError **e) {
+ (void)e;if(modem_stopping&&!m->shutting_down)return NULL;return qmi_message_new(s,1,1,id);
+}
+static json_object *response(bool ok) {
+ json_object *r=json_object_new_object();json_object_object_add(r,"ok",json_object_new_boolean(ok));
+ json_object_object_add(r,"tlvs",json_object_new_object());if(!ok)json_object_object_add(r,"protocol_error",json_object_new_int(3));return r;
+}
+static void field(json_object *r,const char *k,const char *s) {
+ json_object *t;json_object_object_get_ex(r,"tlvs",&t);json_object_object_add(t,k,json_object_new_string(s));
+}
+json_object *__wrap_execute(Modem *m,QmiMessage *q,bool pdc,GError **e) {
+ (void)m;(void)pdc;(void)e;unsigned id=qmi_message_get_message_id(q);
+ if(id==0x10e){guint16 n=0;const guint8 *v=qmi_message_get_raw_tlv(q,1,&n);assert(n==4);
+  if(v[0]==2){clears++;active=false;return response(strcmp(scenario,"clear-empty")!=0);}
+  assert(v[0]==0);sets++;v=qmi_message_get_raw_tlv(q,0x10,&n);assert(n==74);memcpy(identity,v,74);
+  active=strcmp(scenario,"set-fail")!=0&&strcmp(scenario,"scan-restore-fail")!=0;return response(active);
+ }
+ if(id==0x85){
+  if(active||!strcmp(scenario,"scan-reject"))return response(false);
+  if(!strcmp(scenario,"scan-cancel")){modem_stopping=1;return response(true);}
+  g_queue_push_tail(&m->indications,scan_indication(99));
+  g_queue_push_tail(&m->indications,scan_indication(1));return response(true);
+ }
+ if(id==0xc2)return response(true);
+ if(id==0x10f){json_object *r=response(active);if(active){field(r,"10","00000000");char *s=hex_encode(identity,74);field(r,"11",s);g_free(s);}return r;}
+ if(id==0x4d){json_object *r=response(true);field(r,"4a","020000");field(r,"5d","01000000");return r;}
+ if(id==0x43){json_object *r=response(true);field(r,"2e","4e220800");field(r,"2f","64f00040047e0420470105000000bf0192ff9afc5a00");return r;}
+ if(id==0x45){json_object *r=response(true);json_object *a=json_object_new_array();json_object_array_add(a,json_object_new_int(41));json_object_object_add(r,"nr_bands",a);return r;}
+ return response(false);
+}
+int main(int argc,char **argv) {
+ if(argc>=2&&!strcmp(argv[1],"encode")) {guint8 b[74];if(argc!=6||!cell_identity(b,atoi(argv[2]),atoi(argv[3]),atoi(argv[4]),atoi(argv[5])))return 1;char *s=hex_encode(b,74);puts(s);g_free(s);return 0;}
+ if(argc==3&&!strcmp(argv[1],"scan")){GByteArray *b=hex_decode(argv[2],NULL);assert(b);json_object *r=cell_scan_decode(b->data,b->len);puts(json_object_to_json_string(r));int rc=good(r)?0:1;json_object_put(r);g_byte_array_unref(b);return rc;}
+ assert(argc==2);scenario=argv[1];Modem m={0};m.cancel=g_cancellable_new();
+ bool scan=!strncmp(scenario,"scan-",5);
+ if(scan && strcmp(scenario,"scan-unlocked")){active=true;assert(cell_identity(identity,447,533070,30,41));}
+ char *lock[]={"lock","447","533070","30","41"};char *clear[]={"clear"};
+ char *scan_args[]={"scan"};bool c=!strncmp(scenario,"clear",5);json_object *r=cell_control(&m,(c||scan)?1:5,scan?scan_args:c?clear:lock);
+ json_object_object_add(r,"test_sets",json_object_new_int(sets));json_object_object_add(r,"test_clears",json_object_new_int(clears));puts(json_object_to_json_string(r));
+ g_queue_clear_full(&m.indications,(GDestroyNotify)qmi_message_unref);
+ json_object_put(r);g_object_unref(m.cancel);return 0;
+}

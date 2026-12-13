@@ -142,7 +142,11 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                      "usr/sbin/uhttpd", "usr/share/ckb01-modem/heartbeat/index.html",
                      "etc/uci-defaults/98-ckb01-heartbeat",
                      "usr/share/ckb01-modem/mbn-sha256.json",
-                     "usr/share/ckb01-modem/endpoint-evidence.json"):
+                     "usr/share/ckb01-modem/endpoint-evidence.json",
+                     "usr/libexec/rpcd/ckb01.cell", "usr/libexec/ckb01-cell-job",
+                     "usr/share/rpcd/acl.d/luci-app-ckb01-cell.json",
+                     "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
+                     "www/luci-static/resources/view/ckb01/cell.js"):
             require(bool(entries.get(name)), f"modem initramfs is missing {name}")
         modem_files = Path(__file__).resolve().parents[1] / "packages/ckb01-modem/files"
         for installed, source in (("usr/sbin/ckb01-modem-wait", "ckb01-modem-wait"),

@@ -11,8 +11,9 @@ static void usage(void) {
           "ckb01-modem [--device /dev/wwan...qmi0|qrtr] "
           "status|probe [--transport-only]|discover|radio n78|radio auto|profile cu|profile "
           "restore|connect APN NETIF "
-          "ENDPOINT\nckb01-modem decode SERVICE BODY_HEX\nCKB01_BACKUP_DIR "
-          "must refer to a USB directory for profile operations.\n");
+          "ENDPOINT\nckb01-modem decode SERVICE BODY_HEX"
+          "\nckb01-modem [--device qrtr] cell status|scan|clear|lock PCI ARFCN SCS_KHZ BAND\n"
+          "CKB01_BACKUP_DIR must refer to a USB directory for profile operations.\n");
 }
 int main(int argc, char **argv) {
   if (argc == 4 && !strcmp(argv[1], "decode")) {
@@ -45,12 +46,12 @@ int main(int argc, char **argv) {
   bool transport_only = !strcmp(cmd, "probe") && i < argc &&
                         !strcmp(argv[i], "--transport-only");
   bool prof = !strcmp(cmd, "profile"), conn = !strcmp(cmd, "connect"),
-       rf = !strcmp(cmd, "radio");
+       rf = !strcmp(cmd, "radio"), cell = !strcmp(cmd, "cell");
   if ((prof &&
        (i >= argc || (strcmp(argv[i], "cu") && strcmp(argv[i], "restore")))) ||
       (rf &&
        (i >= argc || (strcmp(argv[i], "n78") && strcmp(argv[i], "auto")))) ||
-      (!prof && !conn && !rf && strcmp(cmd, "probe") && strcmp(cmd, "status") &&
+      (!prof && !conn && !rf && !cell && strcmp(cmd, "probe") && strcmp(cmd, "status") &&
        strcmp(cmd, "discover")) ||
       (conn && argc - i != 3) ||
       ((!strcmp(cmd, "probe") || !strcmp(cmd, "status") ||
@@ -59,6 +60,11 @@ int main(int argc, char **argv) {
     return 2;
   }
   json_object *d = discover();
+  if (cell && !good(d)) {
+    fprintf(stderr, "%s\n", json_object_to_json_string(d));
+    json_object_put(d);
+    return 1;
+  }
   if (!strcmp(cmd, "discover")) {
     puts(json_object_to_json_string_ext(d, JSON_C_TO_STRING_PLAIN));
     int rc = good(d) ? 0 : 1;
@@ -95,18 +101,30 @@ int main(int argc, char **argv) {
     return 1;
   }
   /* Diagnostic readers use qmi-proxy; they may run beside the session owner. */
+  int radio_lock = (rf || prof) ? modem_radio_lock("/var/lock/ckb01-radio.lock", 30) : -1;
+  if ((rf || prof) && radio_lock < 0) {
+    fprintf(stderr, "another radio operation is running\n");
+    close(lock); json_object_put(d); return 1;
+  }
   Modem m;
   GError *e = NULL;
   if (!modem_open(&m, device, &e)) {
     fprintf(stderr, "%s\n", e ? e->message : "open failed");
     g_clear_error(&e);
     modem_close(&m);
+    if (radio_lock >= 0) close(radio_lock);
     close(lock);
     json_object_put(d);
     return 1;
   }
   int rc = 0;
-  if (prof) {
+  if (cell) {
+    m.timeout_s = 8;
+    json_object *o = cell_control(&m, argc - i, argv + i);
+    rc = good(o) ? 0 : 1;
+    puts(json_object_to_json_string_ext(o, JSON_C_TO_STRING_PRETTY));
+    json_object_put(o);
+  } else if (prof) {
     const char *dir = g_getenv("CKB01_BACKUP_DIR");
     rc = profile(&m, argv[i], dir ? dir : "/mnt/usb/air5-backup/cu");
   } else if (rf) {
@@ -132,6 +150,7 @@ int main(int argc, char **argv) {
     json_object_put(o);
   }
   modem_close(&m);
+  if (radio_lock >= 0) close(radio_lock);
   close(lock);
   if (d)
     json_object_put(d);

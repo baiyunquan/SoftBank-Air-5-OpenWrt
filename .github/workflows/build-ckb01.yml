@@ -98,7 +98,9 @@ jobs:
           oem_status=${PIPESTATUS[0]}
           python3 -m unittest discover -s scripts/tests -p 'test_ckb01_*.py' -v 2>&1 | tee ../logs/preflight-tests.log
           tests_status=${PIPESTATUS[0]}
-          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 ]]; then
+          node scripts/tests/test_ckb01_cell_view.js 2>&1 | tee ../logs/preflight-cell-view.log
+          view_status=${PIPESTATUS[0]}
+          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 || $view_status -ne 0 ]]; then
             exit 1
           fi
 

@@ -24,6 +24,7 @@ typedef struct {
 } Modem;
 extern volatile sig_atomic_t modem_stopping;
 void modem_signals(void);
+int modem_radio_lock(const char *, unsigned);
 char *hex_encode(const void *, size_t);
 GByteArray *hex_decode(const char *, GError **);
 json_object *decode_body(unsigned, const guint8 *, size_t, GError **);
@@ -52,4 +53,7 @@ int profile(Modem *, const char *, const char *);
 int session(Modem *, const char *, const char *, const char *, guint32);
 bool confirm_data_format(Modem *, guint32);
 bool bind_wds(Modem *, guint32, unsigned);
+bool cell_identity(guint8[74], unsigned, unsigned, unsigned, unsigned);
+json_object *cell_scan_decode(const guint8 *, size_t);
+json_object *cell_control(Modem *, int, char **);
 #endif
