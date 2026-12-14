@@ -100,4 +100,27 @@ class Acceleration(unittest.TestCase):
         self.assertIn("set dhcp.lan.ndp='relay'",net_text)
         self.assertIn("set dhcp.cellular.ndp='relay'",net_text)
 
+    def test_rmnet_tx_csum_skip_patch_and_immortalwrt_zju_feed(self):
+        patch_text=(ROOT/'patches/tree/ckb01/0012-qualcommax-rmnet-tx-csum-skip-stats.patch').read_text()
+        for needle in (
+            '954-ckb01-rmnet-tx-csum-skip-stats.patch',
+            'drivers/net/ethernet/qualcomm/rmnet/rmnet_map_data.c',
+            'NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM',
+            'priv->stats.csum_skipped++;',
+        ):
+            self.assertIn(needle,patch_text)
+
+        feeds_text=(OVERLAY/'etc/apk/repositories.d/customfeeds.list').read_text()
+        self.assertIn(
+            'https://mirrors.zju.edu.cn/immortalwrt/snapshots/packages/aarch64_cortex-a53/luci/packages.adb',
+            feeds_text,
+        )
+        self.assertIn(
+            'https://mirrors.zju.edu.cn/immortalwrt/snapshots/packages/aarch64_cortex-a53/packages/packages.adb',
+            feeds_text,
+        )
+        key_text=(OVERLAY/'etc/apk/keys/immortalwrt-snapshots.pem').read_text().strip()
+        self.assertTrue(key_text.startswith('-----BEGIN PUBLIC KEY-----'))
+        self.assertTrue(key_text.endswith('-----END PUBLIC KEY-----'))
+
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,50 @@
+From: SoftBank Air 5 OpenWrt <ckb01@local>
+Subject: [PATCH] qualcommax: count pre-checksummed rmnet uplink frames as skipped
+
+When TX checksum offload is enabled on rmnet, uplink packets whose
+skb->ip_summed is not CHECKSUM_PARTIAL (for example, NSS-forwarded
+frames delivered via nss_redir with skb->ip_summed == CHECKSUM_NONE or
+ICMP control frames) already carry a complete checksum or do not use L4
+TCP/UDP checksum offload. Counting them under priv->stats.csum_sw
+falsely reports "Checksum computed in software" in ethtool -S.
+
+Count those frames under priv->stats.csum_skipped when TX checksum offload
+is active, while preserving csum_sw when TX checksum offload is disabled
+or an unsupported CHECKSUM_PARTIAL packet falls back.
+
+---
+--- /dev/null
++++ b/target/linux/qualcommax/patches-6.18/954-ckb01-rmnet-tx-csum-skip-stats.patch
+@@ -0,0 +1,32 @@
++--- a/drivers/net/ethernet/qualcomm/rmnet/rmnet_map_data.c
+++++ b/drivers/net/ethernet/qualcomm/rmnet/rmnet_map_data.c
++@@ -252,6 +252,15 @@
++ 	ul_header->header_info = u8_encode_bits(RMNET_MAP_HEADER_TYPE_CSUM_OFFLOAD,
++ 						MAPV5_HDRINFO_HDR_TYPE_FMASK);
++ 
+++	if (unlikely(!(orig_dev->features &
+++		     (NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM))))
+++		goto sw_csum;
+++
+++	if (skb->ip_summed != CHECKSUM_PARTIAL) {
+++		priv->stats.csum_skipped++;
+++		return;
+++	}
+++
++ 	if (skb->ip_summed == CHECKSUM_PARTIAL) {
++ 		void *iph = ip_hdr(skb);
++ 		__sum16 *check;
++@@ -451,8 +460,11 @@
++ 		     (NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM))))
++ 		goto sw_csum;
++ 
++-	if (skb->ip_summed != CHECKSUM_PARTIAL)
++-		goto sw_csum;
+++	if (skb->ip_summed != CHECKSUM_PARTIAL) {
+++		memset(ul_header, 0, sizeof(*ul_header));
+++		priv->stats.csum_skipped++;
+++		return;
+++	}
++ 
++ 	iphdr = (char *)ul_header +
++ 		sizeof(struct rmnet_map_ul_csum_header);
