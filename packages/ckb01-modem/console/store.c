@@ -258,6 +258,32 @@ json_object *air_store_list(AirStore *s, const char *iccid, const char *search,
   air_num(o, "limit", limit);
   return o;
 }
+json_object *air_store_conversations(AirStore *s, const char *iccid,
+    const char *search, unsigned offset, unsigned limit) {
+  limit = !limit ? 50 : MIN(limit, 200);
+  const char *where = " FROM messages WHERE iccid=? AND deleted=0 AND "
+      "(?='' OR instr(text,?)>0 OR instr(contact,?)>0) GROUP BY contact ";
+  char *q = g_strconcat("SELECT count(*) FROM (SELECT contact", where, ")", NULL);
+  sqlite3_stmt *p = prep(s, q); g_free(q);
+  bind(p,1,iccid); bind(p,2,search); bind(p,3,search); bind(p,4,search);
+  json_object *o=air_ok(), *a=json_object_new_array();
+  int rc=sqlite3_step(p);
+  if(rc != SQLITE_ROW) {sqlite3_finalize(p);json_object_put(o);json_object_put(a);return err(s);}
+  air_num(o,"total",sqlite3_column_int64(p,0));sqlite3_finalize(p);
+  q=g_strconcat("SELECT contact,count(*),sum(direction='received' AND is_read=0),max(ts)",where,
+                "ORDER BY max(ts) DESC,contact LIMIT ? OFFSET ?",NULL);
+  p=prep(s,q);g_free(q);
+  bind(p,1,iccid);bind(p,2,search);bind(p,3,search);bind(p,4,search);
+  sqlite3_bind_int(p,5,limit);sqlite3_bind_int64(p,6,offset);
+  while((rc=sqlite3_step(p))==SQLITE_ROW) {
+    json_object *c=air_ok();air_text(c,"contact",col(p,0));
+    air_num(c,"count",sqlite3_column_int64(p,1));air_num(c,"unread",sqlite3_column_int64(p,2));
+    air_num(c,"timestamp",sqlite3_column_int64(p,3));json_object_array_add(a,c);
+  }
+  sqlite3_finalize(p);
+  if(rc!=SQLITE_DONE){json_object_put(a);json_object_put(o);return err(s);}
+  json_object_object_add(o,"conversations",a);air_num(o,"offset",offset);air_num(o,"limit",limit);return o;
+}
 json_object *air_store_sources(AirStore *s, const char *iccid, int64_t id) {
   sqlite3_stmt *p =
       prep(s, "SELECT storage,source_index,pdu,removed FROM sources WHERE "

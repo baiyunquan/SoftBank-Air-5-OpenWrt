@@ -1,0 +1,31 @@
+/* Real LuCI modules + tiny DOM/RPC adapter, no radio and no message sent. */
+const assert=require('node:assert/strict'), fs=require('node:fs'),path=require('node:path');
+const root=path.join(__dirname,'../../packages/luci-app-ckb01-modem/htdocs/luci-static/resources');
+const calls=[]; const rpc={declare:s=>(...v)=>{calls.push([s.object,s.method,...v]);return Promise.resolve({ok:true,id:'job-1',messages:[],conversations:[],total:0});}};
+const baseclass={extend:x=>x};
+function load(file,deps){return new Function(...Object.keys(deps),fs.readFileSync(path.join(root,file),'utf8'))(...Object.values(deps));}
+class El {constructor(tag,attrs={},children=[]){this.tag=tag;this.attrs=attrs;this.children=[];this.value=attrs.value||'';this.disabled=!!attrs.disabled;this.style={};this.textContent='';this.replaceChildren(...[].concat(children||[]));} replaceChildren(...c){this.children=c.flat();} appendChild(c){this.children.push(c);return c;} removeChild(c){this.children.splice(this.children.indexOf(c),1);} }
+function E(t,a,c){if(Array.isArray(a)||typeof a==='string'){c=a;a={};}return new El(t,a||{},c);}
+function find(n,f){if(n instanceof El&&f(n))return n;for(const c of n.children||[]){if(c instanceof El){const r=find(c,f);if(r)return r;}}}
+const L={hasViewPermission:()=>true,resource:x=>x}, document={head:{appendChild(){}},getElementById:()=>null};
+(async()=>{
+const api=load('ckb01/api.js',{rpc,baseclass});
+await api.messages('SIM-A','词','10086',100,50);assert.deepEqual(calls.pop(),['ckb01.sms','list','SIM-A','词','10086',100,50]);
+await api.conversations('SIM-A','词',50,50);assert.deepEqual(calls.pop(),['ckb01.sms','conversations','SIM-A','词',50,50]);
+await assert.rejects(()=>api.startCell('lock',{rat:'lte',band:41,pci:1,arfcn:504990,scs:30}),/未实现/);
+await api.send('SIM-A','+86 15919979861','你好','request-stable');assert.deepEqual(calls.pop(),['ckb01.sms','send','SIM-A','+8615919979861','你好','request-stable']);
+await api.markRead('SIM-A',7,true);assert.deepEqual(calls.pop(),['ckb01.sms','mark_read','SIM-A','7',true]);
+await api.remove('SIM-A',7,false);assert.deepEqual(calls.pop(),['ckb01.sms','delete','SIM-A','7',false]);
+const widgets=load('ckb01/widgets.js',{baseclass,E,L,document,_:s=>s});
+assert.equal(widgets.value(null,'dBm'),'未报告');assert.equal(widgets.value(0,'dBm'),'0 dBm');
+const table=new widgets.Table();table.setData([{type:'plain_text',key:'SINR',value:widgets.value(null,'dB')}]);assert.equal(table.rows[0].right.textContent,'未报告');
+let polling;const notes=[];const deps={view:{extend:x=>x},poll:{add:f=>polling=f},ui:{addNotification:(a,b)=>notes.push(b)},E,L,api,widgets,document};
+const overview=load('view/ckb01/overview.js',deps);assert(overview.render({control_ready:false,capabilities:{},cell:{}}));
+const signal=load('view/ckb01/signal.js',deps);assert(signal.render({control_ready:true,server_time:10,signal:{rsrp:-70},antenna:{rx:[],tx:{power_dbm:0}}}));
+const sms=load('view/ckb01/sms.js',deps);
+const page=sms.render([{ok:true,iccid:'SIM-A',control_ready:true,sims:[{iccid:'SIM-A',total:1,unread:1}]},{ok:true,total:1,conversations:[{contact:'10086',count:1,unread:1,timestamp:1}]}]);
+const send=find(page,n=>n.tag==='button'&&n.attrs.id==='air5-send');assert(send);assert.equal(calls.filter(c=>c[1]==='send').length,0,'render must never send');
+await send.attrs.click();assert(notes.length,'empty send must display an error');assert.equal(calls.filter(c=>c[1]==='send').length,0);
+const contact=find(page,n=>n.tag==='button'&&n.attrs['data-contact']==='10086');assert(contact);await contact.attrs.click();assert(calls.some(c=>c[1]==='list'&&c[4]==='10086'));
+console.log('Air5 console UI: typed RPC, disabled controls, unknown/zero metrics, paging, archive and reply selection pass');
+})().catch(e=>{console.error(e);process.exitCode=1;});

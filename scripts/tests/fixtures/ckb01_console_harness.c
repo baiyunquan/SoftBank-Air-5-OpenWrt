@@ -38,6 +38,8 @@ int main(int argc, char **argv) {
                            atoi(argv[8]));
     else if (!strcmp(c, "list") && argc == 7)
       o = air_store_list(&st, argv[4], argv[5], argv[6], 0, 100);
+    else if (!strcmp(c, "conversations") && argc == 6)
+      o = air_store_conversations(&st, argv[4], argv[5], 0, 50);
     else if (!strcmp(c, "sources") && argc == 6)
       o = air_store_sources(&st, argv[4], atoll(argv[5]));
     else if (!strcmp(c, "mark") && argc == 7)

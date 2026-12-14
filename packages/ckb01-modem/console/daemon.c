@@ -350,7 +350,9 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
     const char *id = air_str(a, "id");
     char *end = NULL;
     int64_t mid = *id ? g_ascii_strtoll(id, &end, 10) : 0;
-    if (!strcmp(method, "list"))
+    if (!strcmp(method, "conversations"))
+      o = air_store_conversations(&s->store, iccid, air_str(a, "search"), air_int(a, "offset"), air_int(a, "limit"));
+    else if (!strcmp(method, "list"))
       o = air_store_list(&s->store, iccid, air_str(a, "search"),
                          air_str(a, "contact"), air_int(a, "offset"),
                          air_int(a, "limit"));
@@ -421,7 +423,7 @@ static const struct ubus_method modem_methods[] = {
 static const struct ubus_method cell_methods[] = {
     METHOD("status"), METHOD("job"), METHOD("start")};
 static const struct ubus_method sms_methods[] = {
-    METHOD("status"), METHOD("list"),      METHOD("sync"),
+    METHOD("status"), METHOD("list"), METHOD("conversations"), METHOD("sync"),
     METHOD("send"),   METHOD("mark_read"), METHOD("delete")};
 static const struct ubus_method job_methods[] = {METHOD("get"),
                                                  METHOD("cancel")};

@@ -32,6 +32,7 @@ json_object *air_store_ingest(AirStore *, const char *, const char *, int64_t,
                               const char *, gboolean);
 json_object *air_store_list(AirStore *, const char *, const char *,
                             const char *, unsigned, unsigned);
+json_object *air_store_conversations(AirStore *, const char *, const char *, unsigned, unsigned);
 json_object *air_store_sources(AirStore *, const char *, int64_t);
 json_object *air_store_mark(AirStore *, const char *, int64_t, gboolean);
 json_object *air_store_delete(AirStore *, const char *, int64_t);

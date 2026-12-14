@@ -1,0 +1,43 @@
+{
+  "luci-app-ckb01-modem": {
+    "description": "Air 5 dedicated cellular console",
+    "read": {
+      "ubus": {
+        "ckb01.modem": [
+          "status",
+          "metrics",
+          "capabilities"
+        ],
+        "ckb01.cell": [
+          "status",
+          "job"
+        ],
+        "ckb01.sms": [
+          "status",
+          "list",
+          "conversations"
+        ],
+        "ckb01.job": [
+          "get"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ckb01.cell": [
+          "start",
+          "recover"
+        ],
+        "ckb01.job": [
+          "cancel"
+        ],
+        "ckb01.sms": [
+          "sync",
+          "send",
+          "mark_read",
+          "delete"
+        ]
+      }
+    }
+  }
+}

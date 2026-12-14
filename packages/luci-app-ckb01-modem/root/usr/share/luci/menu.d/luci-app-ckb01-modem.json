@@ -1,7 +1,54 @@
 {
- "admin/network/ckb01-cell": {
-  "title": "CKB01 小区锁定", "order": 65,
-  "action": { "type": "view", "path": "ckb01/cell" },
-  "depends": { "acl": ["luci-app-ckb01-cell"] }
- }
+  "admin/network/ckb01-overview": {
+    "title": "Air 5 蜂窝概览",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "ckb01/overview"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ckb01-modem"
+      ]
+    }
+  },
+  "admin/network/ckb01-signal": {
+    "title": "Air 5 信号与天线",
+    "order": 61,
+    "action": {
+      "type": "view",
+      "path": "ckb01/signal"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ckb01-modem"
+      ]
+    }
+  },
+  "admin/network/ckb01-cell": {
+    "title": "Air 5 小区扫描与锁定",
+    "order": 62,
+    "action": {
+      "type": "view",
+      "path": "ckb01/cell"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ckb01-modem"
+      ]
+    }
+  },
+  "admin/network/ckb01-sms": {
+    "title": "Air 5 短信信箱",
+    "order": 63,
+    "action": {
+      "type": "view",
+      "path": "ckb01/sms"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ckb01-modem"
+      ]
+    }
+  }
 }

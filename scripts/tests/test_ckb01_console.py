@@ -54,6 +54,15 @@ class ConsoleContracts(unittest.TestCase):
         self.assertEqual(m['text'], '你好')
         self.assertEqual(m['time_iso'], '2026-12-14T04:34:56Z')
 
+    def test_conversation_summary_searches_all_history_and_isolates_sim(self):
+        self.ingest()
+        self.ingest(sim='SIM-B')
+        r=self.store('conversations','SIM-A','你好')
+        self.assertEqual(r['total'],1)
+        self.assertEqual(r['conversations'][0]['contact'],'12')
+        self.assertEqual(r['conversations'][0]['unread'],1)
+        self.assertEqual(self.store('conversations','SIM-A','missing')['total'],0)
+
     def test_gsm7_decoding(self):
         m = self.run_cli('decode', '000402812100006221412143652305e8329bfd06')
         self.assertEqual(m['text'], 'hello')
