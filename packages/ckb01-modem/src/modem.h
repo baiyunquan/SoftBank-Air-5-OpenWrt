@@ -55,5 +55,11 @@ bool confirm_data_format(Modem *, guint32);
 bool bind_wds(Modem *, guint32, unsigned);
 bool cell_identity(guint8[74], unsigned, unsigned, unsigned, unsigned);
 json_object *cell_scan_decode(const guint8 *, size_t);
+json_object *cell_serving(Modem *);
+json_object *cell_lte_decode(const guint8 *,size_t);
+json_object *cell_lte_query(Modem *);
+json_object *cell_lte_control(Modem *,int,char **);
+json_object *cell_lte_recover(Modem *,json_object *);
+bool cell_write_journal(json_object *);
 json_object *cell_control(Modem *, int, char **);
 #endif

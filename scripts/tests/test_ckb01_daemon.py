@@ -71,13 +71,17 @@ class DaemonContracts(unittest.TestCase):
         r=self.call('ckb01.modem','status')
         self.assertEqual(r['api_version'],1)
         self.assertFalse(r['control_ready'])
-        self.assertFalse(r['capabilities']['lock']['lte'])
-        self.assertEqual(r['capabilities']['lock']['nr_bands'],[41])
+        self.assertTrue(r['capabilities']['lock']['lte'])
+        self.assertTrue(r['capabilities']['lock']['nr_sa'])
 
-    def test_unimplemented_lock_rejected_before_any_process(self):
+    def test_offline_transport_and_invalid_rat_rejected_before_any_process(self):
         for rat,band in [('lte',41),('nr',78),('nsa',41)]:
             r=self.call('ckb01.cell','start',{'action':'lock','rat':rat,'band':band,'pci':1,'arfcn':640000,'scs':30})
-            self.assertEqual(r['code'],'NOT_IMPLEMENTED')
+            self.assertEqual(r['code'],'INVALID_RAT' if rat=='nsa' else 'TRANSPORT_OFFLINE')
+
+    def test_recovery_is_not_blocked_by_unknown_serving_rat(self):
+        r=self.call('ckb01.cell','start',{'action':'recover','rat':'unknown'})
+        self.assertEqual(r['code'],'TRANSPORT_OFFLINE')
 
     def test_sms_can_read_archive_without_sim_but_cannot_send(self):
         self.assertTrue(self.call('ckb01.sms','list',{'iccid':'old-card'})['ok'])

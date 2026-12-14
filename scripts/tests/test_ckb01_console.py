@@ -74,6 +74,17 @@ class ConsoleContracts(unittest.TestCase):
         proof['serving']['scs_khz']=30;proof['serving_matches']=False
         self.assertFalse(self.run_cli('scs-proof',json.dumps(proof))['ok'])
 
+    def test_scs_proof_accepts_n78_exact_identity_and_rejects_other_band(self):
+        mask=bytearray(64);mask[77//8]=1<<(77%8)
+        raw=(42).to_bytes(2,'little')+(1).to_bytes(4,'little')+(640000).to_bytes(4,'little')+mask
+        proof={'ok':True,'readback_matches':True,'serving_matches':True,'response':{'ok':True},
+          'readback':{'ok':True,'config_type':0,'tlvs':{'11':raw.hex()}},
+          'serving':{'ok':True,'sa':True,'band':78,'pci':42,'arfcn':640000,'scs_khz':30,'nci':'12345','plmn':'46001',
+                     'system_raw':{'unix_time':1797070000,'tlvs':{'5d':'01000000'}}}}
+        self.assertEqual(self.run_cli('scs-proof',json.dumps(proof))['band'],78)
+        proof['serving']['band']=41
+        self.assertFalse(self.run_cli('scs-proof',json.dumps(proof))['ok'])
+
     def test_scs_history_matches_full_identity_not_pci_alone(self):
         r={'plmn':'46000','nci':'1','pci':0,'arfcn':533070,'scs_khz':30,'observed_at':100}
         for changes,expected in [({},True),({'nci':'2'},False),({'plmn':'46001'},False),({'scs_khz':15},False)]:

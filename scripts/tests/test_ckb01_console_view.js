@@ -12,7 +12,8 @@ const L={hasViewPermission:()=>true,resource:x=>x}, document={head:{appendChild(
 const api=load('ckb01/api.js',{rpc,baseclass});
 await api.messages('SIM-A','词','10086',100,50);assert.deepEqual(calls.pop(),['ckb01.sms','list','SIM-A','词','10086',100,50]);
 await api.conversations('SIM-A','词',50,50);assert.deepEqual(calls.pop(),['ckb01.sms','conversations','SIM-A','词',50,50]);
-await assert.rejects(()=>api.startCell('lock',{rat:'lte',band:41,pci:1,arfcn:504990,scs:30}),/未实现/);
+await api.startCell('lock',{rat:'lte',pci:135,arfcn:1300});assert.deepEqual(calls.pop(),['ckb01.cell','start','lock',135,1300,0,0,'lte']);
+await api.startCell('lock',{rat:'nr',band:78,pci:1,arfcn:640000,scs:30});assert.deepEqual(calls.pop(),['ckb01.cell','start','lock',1,640000,30,78,'nr']);
 await api.send('SIM-A','+86 15919979861','你好','request-stable');assert.deepEqual(calls.pop(),['ckb01.sms','send','SIM-A','+8615919979861','你好','request-stable']);
 await api.markRead('SIM-A',7,true);assert.deepEqual(calls.pop(),['ckb01.sms','mark_read','SIM-A','7',true]);
 await api.remove('SIM-A',7,false);assert.deepEqual(calls.pop(),['ckb01.sms','delete','SIM-A','7',false]);

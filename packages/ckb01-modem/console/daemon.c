@@ -142,12 +142,8 @@ static json_object *job_ack(AirJob *j) {
   air_text(o, "id", j->id);
   return o;
 }
-static json_object *caps(void) {
-  return json_tokener_parse(
-      "{\"lock\":{\"lte\":false,\"nsa\":false,\"nr_bands\":[41]},\"scan\":{"
-      "\"nr_bands\":[41]},\"sms\":{\"receive\":true,\"send\":true},\"antenna_"
-      "mapping\":\"unmeasured\"}");
-}
+static json_object *caps(void) {return json_tokener_parse("{\"lock\":{\"lte\":true,\"nsa\":false,\"nr_sa\":true},\"scan\":{\"lte\":true,\"nr_sa\":true},\"sms\":{\"receive\":true,\"send\":true},\"antenna_mapping\":\"unmeasured\"}");}
+
 static char *recovery_path(AirService *s) {
   char *dir=g_path_get_dirname(s->db_path),*p=g_build_filename(dir,"cell-recovery.json",NULL);g_free(dir);return p;
 }
@@ -175,10 +171,12 @@ static void scs_add(AirService *s,json_object *record) {
 }
 static gboolean scs_allowed(AirService *s,json_object *args,json_object **selected) {
   json_object *serv=NULL;json_object_object_get_ex(s->cell,"serving",&serv);
+  unsigned band=air_int(args,"band");if(!band)band=air_int(serv,"band");
   json_object *scan=last_scan(s),*result=NULL,*cells=NULL;
   json_object_object_get_ex(scan,"result",&result);json_object_object_get_ex(result,"cells",&cells);
   for(size_t i=0;i<json_object_array_length(s->scs_records);i++) {
     json_object *r=json_object_array_get_idx(s->scs_records,i);
+    if(band!=(air_int(r,"band")?air_int(r,"band"):air_int(serv,"band")))continue;
     if(air_int(r,"pci")!=air_int(args,"pci")||air_int(r,"arfcn")!=air_int(args,"arfcn")||air_int(r,"scs_khz")!=air_int(args,"scs"))continue;
     if(air_int(serv,"ok")&&air_scs_matches(r,serv,time(NULL))){*selected=json_object_get(r);if(scan)json_object_put(scan);return TRUE;}
     if(time(NULL)-air_int(scan,"finished_at")<0||time(NULL)-air_int(scan,"finished_at")>1800)continue;
@@ -283,41 +281,29 @@ static json_object *cell_start(AirService *s, json_object *args) {
   if (strcmp(action, "scan") && strcmp(action, "lock") &&
       strcmp(action, "clear") && strcmp(action,"recover"))
     return air_error("INVALID_ACTION", "Unknown cell action");
-  unsigned band = air_int(args, "band");
-  if ((*rat && strcmp(rat, "nr")) || (band && band != 41))
-    return air_error("NOT_IMPLEMENTED",
-                     "Only measured n41 NR SA control is implemented");
-  if (air_job_running(s->cell_job))
-    return air_error("BUSY", "Cell operation is still running/restoring");
-  if (!s->control_ready)
-    return air_error("TRANSPORT_OFFLINE", "Control transport is not ready");
-  if (!strcmp(action, "lock") &&
-      (air_int(args, "pci") < 0 || air_int(args, "pci") > 1007 ||
-       air_int(args, "arfcn") < 499200 || air_int(args, "arfcn") > 537999 ||
-       !air_int(args, "scs")))
-    return air_error("INVALID_TARGET",
-                     "Valid n41 PCI/ARFCN and measured SCS required");
+  json_object *serv=NULL;json_object_object_get_ex(s->cell,"serving",&serv);
+  gboolean lte=!strcmp(air_str(serv,"rat"),"lte");
+  if(strcmp(action,"recover")&&*rat&&strcmp(rat,"lte")&&strcmp(rat,"nr"))return air_error("INVALID_RAT","Invalid radio technology");
+  if(air_job_running(s->cell_job))return air_error("BUSY","Cell operation is running");
+  if(!s->control_ready)return air_error("TRANSPORT_OFFLINE","Control transport is not ready");
+  if(strcmp(action,"recover")&&(*rat&&strcmp(rat,lte?"lte":"nr")))return air_error("STATE_CHANGED","Connection changed; refresh the page");
+  unsigned band=air_int(args,"band");if(!band)band=air_int(serv,"band");
+  if(!strcmp(action,"lock")&&(air_int(args,"pci")<0||air_int(args,"pci")>(lte?503:1007)||air_int(args,"arfcn")<0||air_int(args,"arfcn")>(lte?65535:3279165)||(!lte&&(!band||band>512||!air_int(args,"scs")))))return air_error("INVALID_TARGET","Invalid cell parameters");
   json_object *selected_scs=NULL;
-  if(!strcmp(action,"lock")&&!scs_allowed(s,args,&selected_scs))return air_error("SCS_UNCONFIRMED","No recent measured SCS matches this full cell identity; refresh scan or wait for a stable serving observation");
-  char pci[20], freq[20], scs[20];
-  g_snprintf(pci, sizeof(pci), "%lld", (long long)air_int(args, "pci"));
-  g_snprintf(freq, sizeof(freq), "%lld", (long long)air_int(args, "arfcn"));
-  g_snprintf(scs, sizeof(scs), "%lld", (long long)air_int(args, "scs"));
-  const char *argv[] = {s->cli_path, "cell", action, NULL,
-                        NULL,        NULL,   NULL,   NULL};
-  if (!strcmp(action, "lock")) {
-    argv[3] = pci;
-    argv[4] = freq;
-    argv[5] = scs;
-    argv[6] = "41";
-  }
+  if(!lte&&!strcmp(action,"lock")&&!scs_allowed(s,args,&selected_scs))return air_error("SCS_UNCONFIRMED","SCS does not match cell observations");
+  char pci[20],freq[20],scs[20],band_text[20],command[24];
+  g_snprintf(pci,sizeof(pci),"%lld",(long long)air_int(args,"pci"));g_snprintf(freq,sizeof(freq),"%lld",(long long)air_int(args,"arfcn"));g_snprintf(scs,sizeof(scs),"%lld",(long long)air_int(args,"scs"));g_snprintf(band_text,sizeof(band_text),"%u",band);
+  g_snprintf(command,sizeof(command),"%s%s",lte&&strcmp(action,"recover")?"lte-":"",action);
+  const char *argv[]={s->cli_path,"cell",command,NULL,NULL,NULL,NULL,NULL};
+  if(!strcmp(action,"lock")){argv[3]=pci;argv[4]=freq;if(!lte){argv[5]=scs;argv[6]=band_text;}}
   AirJob *j = air_job_new(s, action);
-  s->cell_job = j;
+  s->cell_job = j;air_text(j->state,"rat",lte?"lte":"nr");
   char *recover_file=recovery_path(s);
   if(!strcmp(action,"recover"))argv[3]=recover_file;
   GError *e = NULL;
   GSubprocessLauncher *launcher=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);
   g_subprocess_launcher_setenv(launcher,"CKB01_CELL_RECOVERY_FILE",recover_file,TRUE);
+  if(!lte&&band)g_subprocess_launcher_setenv(launcher,"CKB01_SCAN_NR_BAND",band_text,TRUE);
   if(selected_scs){g_subprocess_launcher_setenv(launcher,"CKB01_EXPECTED_NCI",air_str(selected_scs,"nci"),TRUE);json_object_object_add(j->state,"scs_evidence",selected_scs);}
   j->process=g_subprocess_launcher_spawnv(launcher,argv,&e);
   g_object_unref(launcher);g_free(recover_file);
@@ -343,10 +329,10 @@ static void poll_cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
     json_object_put(s->cell);
     s->cell = o;
     air_num(o, "observed_at", time(NULL));
-    json_object *serv=NULL,*rf=NULL;json_object_object_get_ex(o,"serving",&serv);json_object_object_get_ex(s->cache,"rf",&rf);
-    if(air_int(serv,"ok")&&air_int(rf,"band")==41&&(air_int(serv,"scs_khz")==15||air_int(serv,"scs_khz")==30)) {
+    json_object *serv=NULL;json_object_object_get_ex(o,"serving",&serv);
+    if(air_int(serv,"ok")&&air_int(serv,"band")>0&&air_int(serv,"sa")&&air_int(serv,"scs_khz")>0) {
       json_object *sample=json_tokener_parse(json_object_to_json_string(serv));
-      air_num(sample,"observed_at",time(NULL));
+      air_num(sample,"observed_at",time(NULL));air_num(sample,"band",air_int(serv,"band"));
       s->scs_streak=s->scs_candidate&&air_scs_matches(s->scs_candidate,sample,time(NULL))?s->scs_streak+1:1;
       if(s->scs_candidate){json_object_put(s->scs_candidate);}s->scs_candidate=sample;
       if(s->scs_streak>=3){air_text(sample,"source","NAS-0x004d-0x5d-three-serving-samples");scs_add(s,sample);}

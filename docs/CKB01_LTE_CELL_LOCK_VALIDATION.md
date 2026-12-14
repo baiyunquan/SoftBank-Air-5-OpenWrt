@@ -101,3 +101,10 @@ SIM contents or private SMS is embedded into generic firmware.
 Reference: https://github.com/ddimension/wwand/blob/main/docs/qmi-beyond-libqmi.md
 The reference suggests the wire interface; the Air 5 measurements above are
 what establish local support. NR frequency lists/multiple PCI remain excluded.
+
+## Production integration update (2026-12-14)
+
+The page now routes automatically to the verified LTE primitive when LTE is the
+current serving RAT. It does not force LTE-only or alter reconnect policy.
+The same native ubus scan/lock/clear path was additionally verified on B8
+EARFCN3590/PCI91; see [automatic cell control](CKB01_CELL_AUTO_RAT.md).

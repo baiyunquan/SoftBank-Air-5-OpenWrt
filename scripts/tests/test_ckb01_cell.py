@@ -23,11 +23,34 @@ class CellControl(unittest.TestCase):
   d=json.loads(self.run_cli('lock-wrong-nci').stdout);self.assertFalse(d['ok']);self.assertFalse(d['serving_matches']);self.assertEqual(d['test_sets'],1);self.assertEqual(d['test_clears'],1)
  def test_invalid_n41_scs_never_sends_set(self):
   d=json.loads(self.run_cli('lock-bad-scs').stdout);self.assertFalse(d['ok']);self.assertEqual(d['test_sets'],0)
+ def test_lte_lock_uses_af_d7_and_actual_serving(self):
+  d=json.loads(self.run_cli('lte-success').stdout);self.assertTrue(d['ok']);self.assertTrue(d['readback_matches']);self.assertTrue(d['serving_matches']);self.assertEqual(d['readback']['tlvs']['10'],'0187001405');self.assertEqual(d['test_sets'],1)
+ def test_lte_clear_reads_back_empty_list(self):
+  d=json.loads(self.run_cli('lte-clear').stdout);self.assertTrue(d['ok']);self.assertEqual(d['readback']['tlvs']['10'],'00');self.assertEqual(d['test_clears'],1)
+ def test_lte_invalid_target_or_changed_connection_never_writes(self):
+  for case in ['lte-wrong-rat','lte-bad-pci','lte-bad-freq']:
+   d=json.loads(self.run_cli(case).stdout);self.assertFalse(d['ok']);self.assertEqual(d['test_sets'],0);self.assertEqual(d['test_clears'],0)
+ def test_lte_set_error_restores_baseline_once(self):
+  d=json.loads(self.run_cli('lte-set-fail').stdout);self.assertFalse(d['ok']);self.assertTrue(d['rollback']['ok']);self.assertEqual(d['test_sets'],1);self.assertEqual(d['test_clears'],1)
+ def test_n78_transaction_has_no_n41_policy_fence(self):
+  d=json.loads(self.run_cli('lock-n78').stdout);self.assertTrue(d['ok']);self.assertEqual(d['test_sets'],1);self.assertEqual(d['readback']['target']['bands'],[78])
  def test_invalid_identity_rejected(self):
   for values in [(1008,504990,30,41),(928,0,30,41),(928,504990,1,41),(928,504990,30,513)]:self.assertNotEqual(self.run_cli('encode',*values).returncode,0)
+ def test_lte_real_measurement_has_serving_and_neighbours(self):
+  raw='0164f000d4b8809c8d0f140587000318162a038700abffcdfcf2fd2e00880079ff65fc56fd2300860071ff3bfc56fd1f00'
+  r=self.run_cli('lte',raw);self.assertEqual(r.returncode,0,r.stderr);d=json.loads(r.stdout)
+  self.assertEqual(d['serving']['rat'],'lte');self.assertEqual(d['serving']['pci'],135);self.assertEqual(d['serving']['arfcn'],1300);self.assertEqual(d['serving']['eci'],'260938880');self.assertEqual(len(d['cells']),3)
+  self.assertAlmostEqual(d['cells'][0]['rsrp'],-81.9)
+ def test_lte_measurement_truncation_is_rejected(self):
+  for raw in ['','00','0164f000d4b8809c8d0f140587000318162a038700']:
+   self.assertNotEqual(self.run_cli('lte',raw).returncode,0)
  def test_real_scan_preserves_nci_and_unknown_scs(self):
   r=self.run_cli('scan',self.capture['tlv17']);self.assertEqual(r.returncode,0,r.stderr)
   d=json.loads(r.stdout);self.assertEqual(len(d['cells']),5);self.assertEqual(d['cells'][0]['ncis'],[self.capture['first_nci']]);self.assertIsNone(d['cells'][1]['rsrp']);self.assertTrue(all(x['scs_khz'] is None for x in d['cells']))
+ def test_n78_scan_mask_and_band_decode(self):
+  d=json.loads(self.run_cli('scan-n78').stdout);self.assertTrue(d['ok']);self.assertEqual(d['band_scope'],78)
+  raw=bytearray.fromhex(self.capture['tlv17']);raw[9:11]=(269).to_bytes(2,'little')
+  d=json.loads(self.run_cli('scan',raw.hex()).stdout);self.assertEqual(d['cells'][0]['band'],78)
  def test_scan_truncation_and_trailing_bytes_rejected(self):
   raw=self.capture['tlv17']
   for x in [raw[:-2],raw+'00',raw[:12],'']:

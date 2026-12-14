@@ -124,16 +124,30 @@ static json_object *query(Modem *m) {
     g_byte_array_unref(b);
   return o;
 }
+static unsigned rf_band(Modem *m,unsigned iface) {
+ json_object *o=call(m,request(m,3,0x31,NULL));GByteArray *b=field(o,"11");unsigned band=0;
+ if(good(o)&&b&&b->len>=1&&b->len==1U+7*b->data[0])for(unsigned i=0;i<b->data[0];i++)if(b->data[1+7*i]==iface){const char *name=qmi_nas_active_band_get_string(u16(b->data+2+7*i));if(name){const char *dash=strrchr(name,'-');if(dash)band=strtoul(dash+1,NULL,10);}}
+ if(b){g_byte_array_unref(b);}json_object_put(o);return band;
+}
 static json_object *serving(Modem *m) {
   json_object *o = json_object_new_object(),
               *sys = call(m, request(m, 3, 0x4d, NULL)),
               *c = call(m, request(m, 3, 0x43, NULL));
   GByteArray *sa = field(sys, "4a"), *scs = field(sys, "5d"),
              *freq = field(c, "2e"), *cell = field(c, "2f");
+  GByteArray *lte=field(c,"13"),*lte_status=field(sys,"14");
+  if(good(sys)&&good(c)&&lte&&lte_status&&lte_status->len==3&&lte_status->data[0]==2){
+    json_object *decoded=cell_lte_decode(lte->data,lte->len),*ls=NULL;json_object_object_get_ex(decoded,"serving",&ls);
+    if(good(decoded)&&ls){json_object_put(o);o=json_object_get(ls);num(o,"band",rf_band(m,8));flag(o,"nsa",sa&&sa->len==3&&sa->data[0]==2);}
+    json_object_put(decoded);json_object_object_add(o,"system_raw",sys);json_object_object_add(o,"cell_raw",c);
+    if(sa){g_byte_array_unref(sa);}if(scs){g_byte_array_unref(scs);}if(freq){g_byte_array_unref(freq);}if(cell){g_byte_array_unref(cell);}g_byte_array_unref(lte);g_byte_array_unref(lte_status);return o;
+  }
+  if(lte){g_byte_array_unref(lte);}if(lte_status){g_byte_array_unref(lte_status);}
   bool ok = good(sys) && good(c) && sa && sa->len == 3 && sa->data[0] == 2 &&
             freq && freq->len == 4 && cell && cell->len == 22;
   flag(o, "ok", ok);
   flag(o, "sa", ok);
+  text(o,"rat",ok?"nr":"unknown");
   if (ok) {
     const guint8 *v = cell->data;
     char nci[32], plmn[8];
@@ -151,6 +165,7 @@ static json_object *serving(Modem *m) {
         plmn[n + 1] = 0;
       }
     }
+    num(o,"band",rf_band(m,12));
     text(o, "plmn", plmn);
     text(o, "nci", nci);
     num(o, "pci", u16(v + 14));
@@ -173,6 +188,7 @@ static json_object *serving(Modem *m) {
     g_byte_array_unref(cell);
   return o;
 }
+json_object *cell_serving(Modem *m){return serving(m);}
 /* Actual NAS 0x0085 / TLV17, variable-length NR PCI scan records. */
 json_object *cell_scan_decode(const guint8 *p, size_t n) {
   json_object *o = json_object_new_object(), *cells = json_object_new_array();
@@ -196,8 +212,8 @@ json_object *cell_scan_decode(const guint8 *p, size_t n) {
     num(c, "arfcn", u32(p + i));
     num(c, "pci", pc);
     num(c, "band_enum", band);
-    if (band == QMI_NAS_ACTIVE_BAND_NR5G_41)
-      num(c, "band", 41);
+    const char *name=qmi_nas_active_band_get_string(band);if(name&&g_str_has_prefix(name,"nr5g-"))num(c,"band",strtoul(name+5,NULL,10));
+    text(c,"rat","nr");
     json_object_object_add(c, "rsrp",
                            rsrp == -255 ? NULL : json_object_new_int(rsrp));
     json_object_object_add(c, "scs_khz", NULL); /* Never invent neighbor SCS. */
@@ -239,7 +255,9 @@ static json_object *scan(Modem *m) {
   if (!q)
     return failure("NAS unavailable");
   guint8 mask[64] = {0};
-  mask[5] = 1; /* first measured scope: n41 */
+  unsigned band=rf_band(m,12);const char *requested=getenv("CKB01_SCAN_NR_BAND");if(requested)band=strtoul(requested,NULL,10);
+  if(!band||band>512){qmi_message_unref(q);return failure("NR band unavailable");}
+  mask[(band-1)/8]|=1U<<((band-1)%8);
   add8(q, 0x10, 0x10);
   add32(q, 0x11, 5);
   qmi_message_add_raw_tlv(q, 0x1c, mask, 64, NULL);
@@ -265,7 +283,7 @@ static json_object *scan(Modem *m) {
             state == 0 && v ? cell_scan_decode(v, n)
                             : failure("NR scan incomplete or no NR cell array");
         num(out, "scan_status", state);
-        num(out, "band_scope", 41);
+        num(out, "band_scope", band);
         json_object_object_add(out, "response", r);
         json_object_object_add(out, "indication", decode_message(ind, NULL));
         qmi_message_unref(ind);
@@ -313,6 +331,7 @@ static bool journal(json_object *o) {
   if(durable&&*durable)ok=write_journal(durable,o)&&ok;
   return ok;
 }
+bool cell_write_journal(json_object *o){return journal(o);}
 static json_object *set(Modem *m, unsigned type, const guint8 *b) {
   QmiMessage *q = request(m, 3, 0x10e, NULL);
   if (!q)
@@ -462,19 +481,21 @@ static json_object *recover(Modem *m, const char *path) {
   char *id=boot_id();bool same=o&&strcmp(id,"unknown")&& !strcmp(id,jstr(o,"host_boot_id"));g_free(id);
   if(!o||!same||!jint(o,"restoration_pending")) {if(o)json_object_put(o);return failure("no pending recovery for this boot; locks are never replayed across reboot");}
   json_object_object_get_ex(o,"baseline",&base);if(!base)base=o;
+  if(!strcmp(jstr(base,"rat"),"lte")||!strcmp(jstr(o,"rat"),"lte")){json_object *r=cell_lte_recover(m,base);flag(r,"restoration_pending",!good(r));text(r,"rat","lte");text(r,"operation","recover");if(!good(r))json_object_object_add(r,"baseline",json_object_get(base));journal(r);json_object_put(o);return r;}
   json_object_object_get_ex(base,"before",&before);json_object_object_get_ex(base,"serving_before",&serv);
   GByteArray *raw=field(before,"11");json_object *decoded=raw?identity_decode(raw->data,raw->len):NULL,*bands=NULL;
   bool valid=good(before)&&jint(before,"config_type")==0&&raw&&raw->len==74&&good(decoded)&&
-    json_object_object_get_ex(decoded,"bands",&bands)&&json_object_array_length(bands)==1&&json_object_get_int(json_object_array_get_idx(bands,0))==41;
+    json_object_object_get_ex(decoded,"bands",&bands)&&json_object_array_length(bands)==1;
   if(decoded)json_object_put(decoded);
   json_object *r=valid?restore_scan_lock(m,raw->data,serv):
-    (empty_error(before)||(good(before)&&jint(before,"config_type")==2))?clear(m):failure("saved recovery is not a validated n41 identity or measured empty baseline");
+    (empty_error(before)||(good(before)&&jint(before,"config_type")==2))?clear(m):failure("saved recovery is not a validated NR identity or measured empty baseline");
   if(raw)g_byte_array_unref(raw);
   flag(r,"restoration_pending",!good(r));text(r,"operation","recover");
   if(!good(r))json_object_object_add(r,"baseline",json_object_get(base));
   journal(r);json_object_put(o);return r;
 }
 json_object *cell_control(Modem *m, int argc, char **argv) {
+  if(argc>0&&g_str_has_prefix(argv[0],"lte-"))return cell_lte_control(m,argc,argv);
   if(argc==2&&!strcmp(argv[0],"recover")) {
     int fd=modem_radio_lock(CKB01_CELL_LOCK,0);
     if(fd<0)return failure("radio operation already running");
@@ -483,9 +504,8 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
   if (argc == 1 && !strcmp(argv[0], "status")) {
     json_object *o = json_object_new_object();
     flag(o, "ok", true);
-    text(o, "scope", "NR SA; n41 hardware-verified");
-    json_object_object_add(o, "serving", serving(m));
-    json_object_object_add(o, "lock", query(m));
+    json_object *s=serving(m);text(o,"rat",jstr(s,"rat"));json_object_object_add(o,"serving",s);
+    json_object_object_add(o,"lock",!strcmp(jstr(s,"rat"),"lte")?cell_lte_query(m):query(m));
     json_object *last = json_object_from_file(JOURNAL);
     if (last)
       json_object_object_add(o, "last_operation", last);
@@ -514,19 +534,16 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
     json_object *before = query(m), *s = serving(m);
     /* Hardware-proven empty-config quirk. Preserve unknown baseline explicitly;
      * never turn an arbitrary Internal response into an unlocked status. */
-    if (!good(s) || (!good(before) && !empty_error(before)))
+    if (!good(s) || !jint(s,"sa") || (!good(before) && !empty_error(before)))
       o = failure("need SA service and a readable baseline or the measured "
                   "Internal(3) empty-query response");
     else if (good(before) && jint(before, "config_type") != 0 &&
              jint(before, "config_type") != 2)
       o = failure("clear the existing frequency/unknown lock before using "
                   "single-cell mode");
-    else if (band != 41)
-      o = failure("first release writes n41 only; other bands await measured "
-                  "validation");
-    else if (scs != 15 && scs != 30)
-      o = failure("n41 SCS outside measured FR1 scope (15/30 kHz); no SET sent");
-    else if (freq < 499200 || freq > 537999 || (freq - 499200) % 3)
+    else if (band<256 && scs != 15 && scs != 30)
+      o = failure("Invalid FR1 SCS (15/30 kHz); no SET sent");
+    else if (band==41 && (freq < 499200 || freq > 537999 || (freq - 499200) % 3))
       o = failure("NR-ARFCN is outside the n41 raster");
     else {
       json_object *cap = call(m, request(m, 2, 0x45, NULL)), *bands = NULL;
@@ -569,7 +586,7 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
           if (now)
             json_object_put(now);
           now = serving(m);
-          bool same = good(now) && jint(now, "pci") == pci &&
+          bool same = good(now) && jint(now,"sa") && jint(now,"band")==band && jint(now, "pci") == pci &&
                       jint(now, "arfcn") == freq &&
                       jint(now, "scs_khz") == scs &&
                       !strcmp(jstr(now, "plmn"), jstr(s, "plmn")) &&

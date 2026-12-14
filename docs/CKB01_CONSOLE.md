@@ -12,15 +12,15 @@ is needed in the normal image.
 
 Under the independent LuCI top-bar **Modem** category:
 
-- **Air 5 蜂窝概览**: actual module/SIM, n41 service identity, IPv4/IPv6/DNS.
+- **Air 5 蜂窝概览**: actual module/SIM, LTE/NR service identity, IPv4/IPv6/DNS.
 - **Air 5 信号与天线**: RSRP/RSRQ/SINR, bandwidth/ARFCN, NAS RX0/RX1 and TX,
   with a browser-local ten-minute chart. Unknown is distinct from zero.
   RX indices have no measured mapping to physical connectors. CQI/MCS/BLER
   remain unknown when the firmware does not report them.
-- **Air 5 小区扫描与锁定**: asynchronous n41 NR-SA scanning, measured SCS,
+- **Air 5 小区扫描与锁定**: automatic LTE/NR-SA selection, cell measurements/scanning, measured NR SCS,
   exact configuration/serving verification, cancel-and-restore and explicit
-  interrupted-operation recovery. LTE/NSA/other NR controls are visible but
-  disabled. Their backend returns NOT_IMPLEMENTED without a radio write.
+  interrupted-operation recovery. LTE uses PCI/EARFCN; NR uses PCI/NR-ARFCN,
+  the actual band and identity-scoped SCS. There are no disabled RAT placeholders.
 - **Air 5 短信信箱**: ICCID-scoped receive/send/reply, GSM7 and Chinese UTF-16
   multipart, unread, global history search, conversation/message pagination,
   local archive deletion and separately confirmed module-source deletion.
@@ -32,7 +32,7 @@ source/license notices are retained under the LuCI package.
 ## API and persistence
 
 `ckb01.modem`: status / metrics / capabilities (cached, no scan side effects).
-`ckb01.cell`: status / job / start. Actions scan, lock, clear, recover; n41 only.
+`ckb01.cell`: status / job / start. Actions scan, lock, clear, recover; LTE or NR SA follows current serving.
 `ckb01.job`: get / cancel by UUID. Cancellation allows the CLI 70 seconds to
 restore; procd termination allows 90 seconds. Raw QMI evidence is retained.
 `ckb01.sms`: status / conversations / list / sync / send / mark_read / delete.
@@ -58,7 +58,7 @@ insufficient. RAM-root operation is explicitly shown as volatile history.
 Cell recovery records the original exact 74-byte identity before clearing a
 lock. `CKB01_CELL_RECOVERY_FILE` tells the CLI to persist a journal; inability
 to save prevents scanning. Recovery is explicit, verifies host boot ID,
-restricts the target to n41 and verifies exact readback plus serving identity.
+checks the module-reported band and verifies exact readback plus serving identity.
 Whole-board reboot never replays a saved target.
 
 ## Live delta and rollback
