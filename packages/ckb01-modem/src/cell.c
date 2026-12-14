@@ -16,6 +16,9 @@
 #define CKB01_CELL_LOCK "/var/lock/ckb01-radio.lock"
 #endif
 #define JOURNAL CKB01_CELL_JOURNAL
+#ifndef CKB01_LOCK_OBSERVE_US
+#define CKB01_LOCK_OBSERVE_US 90000000
+#endif
 static const unsigned scs_values[] = {15, 30, 60, 120, 240};
 static unsigned u16(const guint8 *p) { return p[0] | (unsigned)p[1] << 8; }
 static guint32 u32(const guint8 *p) {
@@ -464,7 +467,8 @@ static json_object *recover(Modem *m, const char *path) {
   bool valid=good(before)&&jint(before,"config_type")==0&&raw&&raw->len==74&&good(decoded)&&
     json_object_object_get_ex(decoded,"bands",&bands)&&json_object_array_length(bands)==1&&json_object_get_int(json_object_array_get_idx(bands,0))==41;
   if(decoded)json_object_put(decoded);
-  json_object *r=valid?restore_scan_lock(m,raw->data,serv):failure("saved recovery is not a validated n41 single-cell identity");
+  json_object *r=valid?restore_scan_lock(m,raw->data,serv):
+    (empty_error(before)||(good(before)&&jint(before,"config_type")==2))?clear(m):failure("saved recovery is not a validated n41 identity or measured empty baseline");
   if(raw)g_byte_array_unref(raw);
   flag(r,"restoration_pending",!good(r));text(r,"operation","recover");
   if(!good(r))json_object_object_add(r,"baseline",json_object_get(base));
@@ -520,6 +524,8 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
     else if (band != 41)
       o = failure("first release writes n41 only; other bands await measured "
                   "validation");
+    else if (scs != 15 && scs != 30)
+      o = failure("n41 SCS outside measured FR1 scope (15/30 kHz); no SET sent");
     else if (freq < 499200 || freq > 537999 || (freq - 499200) % 3)
       o = failure("NR-ARFCN is outside the n41 raster");
     else {
@@ -542,7 +548,8 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
         json_object_object_add(o, "before", json_object_get(before));
         json_object_object_add(o, "serving_before", json_object_get(s));
         json_object_object_add(o, "target", identity_decode(b, 74));
-        journal(o);
+        flag(o,"restoration_pending",true);
+        if(!journal(o)){text(o,"error","cannot persist baseline; no SET sent");goto lock_done;}
         json_object *ack = set(m, 0, b), *back = query(m);
         json_object_object_add(o, "response", ack);
         json_object_object_add(o, "readback", back);
@@ -557,7 +564,7 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
         journal(o);
         unsigned consecutive = 0;
         json_object *now = NULL;
-        gint64 until = g_get_monotonic_time() + 90000000;
+        gint64 until = g_get_monotonic_time() + CKB01_LOCK_OBSERVE_US;
         while (exact && !modem_stopping && g_get_monotonic_time() < until) {
           if (now)
             json_object_put(now);
@@ -565,7 +572,8 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
           bool same = good(now) && jint(now, "pci") == pci &&
                       jint(now, "arfcn") == freq &&
                       jint(now, "scs_khz") == scs &&
-                      !strcmp(jstr(now, "plmn"), jstr(s, "plmn"));
+                      !strcmp(jstr(now, "plmn"), jstr(s, "plmn")) &&
+                      (!getenv("CKB01_EXPECTED_NCI") || !strcmp(jstr(now,"nci"),getenv("CKB01_EXPECTED_NCI")));
           consecutive = same ? consecutive + 1 : 0;
           if (consecutive >= 3)
             break;
@@ -586,22 +594,25 @@ json_object *cell_control(Modem *m, int argc, char **argv) {
           GByteArray *old = field(before, "11");
           if (good(before) && jint(before, "config_type") == 0 && old &&
               old->len == 74)
-            rollback = set(m, 0, old->data);
+            rollback = restore_scan_lock(m, old->data, s);
           else if (empty_error(before) || jint(before, "config_type") == 2)
-            rollback = set(m, 2, NULL);
+            rollback = clear(m);
           else
             rollback =
                 failure("prior configuration cannot be restored automatically");
           if (old)
             g_byte_array_unref(old);
+          flag(o,"restoration_pending",!good(rollback));
           json_object_object_add(o, "rollback", rollback);
           text(o, "error",
                "lock not verified; inspect response/readback/rollback before "
                "retry");
         }
+        if(success)flag(o,"restoration_pending",false);
         journal(o);
       }
     }
+lock_done:
     json_object_put(before);
     json_object_put(s);
   }

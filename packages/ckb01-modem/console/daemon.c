@@ -158,6 +158,42 @@ static json_object *recovery_status(AirService *s) {
   json_object *r=air_ok();air_bool(r,"pending",same&&air_int(saved,"restoration_pending"));
   air_bool(r,"from_this_boot",same);if(saved)json_object_object_add(r,"journal",saved);g_free(boot);return r;
 }
+static char *scs_path(AirService *s) {
+  char *dir=g_path_get_dirname(s->db_path),*p=g_build_filename(dir,"scs-evidence.json",NULL);g_free(dir);return p;
+}
+static void scs_add(AirService *s,json_object *record) {
+  for(size_t i=0;i<json_object_array_length(s->scs_records);i++) {
+    json_object *old=json_object_array_get_idx(s->scs_records,i);
+    if(!strcmp(air_str(old,"plmn"),air_str(record,"plmn"))&&!strcmp(air_str(old,"nci"),air_str(record,"nci"))&&air_int(old,"pci")==air_int(record,"pci")&&air_int(old,"arfcn")==air_int(record,"arfcn")) {
+      if(air_int(old,"scs_khz")==air_int(record,"scs_khz")&&air_int(record,"observed_at")-air_int(old,"observed_at")>=0&&air_int(record,"observed_at")-air_int(old,"observed_at")<300)return;
+      json_object_array_del_idx(s->scs_records,i,1);break;
+    }
+  }
+  json_object_array_add(s->scs_records,json_object_get(record));
+  if(json_object_array_length(s->scs_records)>64)json_object_array_del_idx(s->scs_records,0,1);
+  char *path=scs_path(s);g_file_set_contents(path,json_object_to_json_string(s->scs_records),-1,NULL);g_free(path);
+}
+static gboolean scs_allowed(AirService *s,json_object *args,json_object **selected) {
+  json_object *serv=NULL;json_object_object_get_ex(s->cell,"serving",&serv);
+  json_object *scan=last_scan(s),*result=NULL,*cells=NULL;
+  json_object_object_get_ex(scan,"result",&result);json_object_object_get_ex(result,"cells",&cells);
+  for(size_t i=0;i<json_object_array_length(s->scs_records);i++) {
+    json_object *r=json_object_array_get_idx(s->scs_records,i);
+    if(air_int(r,"pci")!=air_int(args,"pci")||air_int(r,"arfcn")!=air_int(args,"arfcn")||air_int(r,"scs_khz")!=air_int(args,"scs"))continue;
+    if(air_int(serv,"ok")&&air_scs_matches(r,serv,time(NULL))){*selected=json_object_get(r);if(scan)json_object_put(scan);return TRUE;}
+    if(time(NULL)-air_int(scan,"finished_at")<0||time(NULL)-air_int(scan,"finished_at")>1800)continue;
+    for(size_t j=0;j<json_object_array_length(cells);j++) {
+      json_object *c=json_object_array_get_idx(cells,j),*ncis=NULL,*plmns=NULL;
+      if(air_int(c,"pci")!=air_int(r,"pci")||air_int(c,"arfcn")!=air_int(r,"arfcn")||strcmp(air_str(serv,"plmn"),air_str(r,"plmn")))continue;
+      json_object_object_get_ex(c,"ncis",&ncis);json_object_object_get_ex(c,"plmns",&plmns);
+      gboolean nci=FALSE,plmn=FALSE;
+      for(size_t k=0;k<json_object_array_length(ncis);k++)if(!strcmp(json_object_get_string(json_object_array_get_idx(ncis,k)),air_str(r,"nci")))nci=TRUE;
+      for(size_t k=0;k<json_object_array_length(plmns);k++)if(!strcmp(json_object_get_string(json_object_array_get_idx(plmns,k)),air_str(r,"plmn")))plmn=TRUE;
+      if(nci&&plmn&&air_scs_matches(r,r,time(NULL))){*selected=json_object_get(r);json_object_put(scan);return TRUE;}
+    }
+  }
+  if(scan){json_object_put(scan);}return FALSE;
+}
 static json_object *snapshot(AirService *s) {
   json_object *o = json_tokener_parse(json_object_to_json_string(s->cache));
   air_bool(o, "ok", TRUE);
@@ -210,6 +246,7 @@ static void cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
     air_bool(o, "ok", FALSE);
   if (air_int(o, "restoration_pending"))
     air_text(j->state, "recovery", "needs_recovery");
+  json_object *proof=air_scs_proof(o);if(air_int(proof,"ok"))scs_add(j->service,proof);json_object_put(proof);
   air_job_finish(j, o);
   g_clear_object(&j->process);
   g_clear_error(&e);
@@ -260,6 +297,8 @@ static json_object *cell_start(AirService *s, json_object *args) {
        !air_int(args, "scs")))
     return air_error("INVALID_TARGET",
                      "Valid n41 PCI/ARFCN and measured SCS required");
+  json_object *selected_scs=NULL;
+  if(!strcmp(action,"lock")&&!scs_allowed(s,args,&selected_scs))return air_error("SCS_UNCONFIRMED","No recent measured SCS matches this full cell identity; refresh scan or wait for a stable serving observation");
   char pci[20], freq[20], scs[20];
   g_snprintf(pci, sizeof(pci), "%lld", (long long)air_int(args, "pci"));
   g_snprintf(freq, sizeof(freq), "%lld", (long long)air_int(args, "arfcn"));
@@ -279,6 +318,7 @@ static json_object *cell_start(AirService *s, json_object *args) {
   GError *e = NULL;
   GSubprocessLauncher *launcher=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);
   g_subprocess_launcher_setenv(launcher,"CKB01_CELL_RECOVERY_FILE",recover_file,TRUE);
+  if(selected_scs){g_subprocess_launcher_setenv(launcher,"CKB01_EXPECTED_NCI",air_str(selected_scs,"nci"),TRUE);json_object_object_add(j->state,"scs_evidence",selected_scs);}
   j->process=g_subprocess_launcher_spawnv(launcher,argv,&e);
   g_object_unref(launcher);g_free(recover_file);
   if (!j->process) {
@@ -303,6 +343,14 @@ static void poll_cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
     json_object_put(s->cell);
     s->cell = o;
     air_num(o, "observed_at", time(NULL));
+    json_object *serv=NULL,*rf=NULL;json_object_object_get_ex(o,"serving",&serv);json_object_object_get_ex(s->cache,"rf",&rf);
+    if(air_int(serv,"ok")&&air_int(rf,"band")==41&&(air_int(serv,"scs_khz")==15||air_int(serv,"scs_khz")==30)) {
+      json_object *sample=json_tokener_parse(json_object_to_json_string(serv));
+      air_num(sample,"observed_at",time(NULL));
+      s->scs_streak=s->scs_candidate&&air_scs_matches(s->scs_candidate,sample,time(NULL))?s->scs_streak+1:1;
+      if(s->scs_candidate){json_object_put(s->scs_candidate);}s->scs_candidate=sample;
+      if(s->scs_streak>=3){air_text(sample,"source","NAS-0x004d-0x5d-three-serving-samples");scs_add(s,sample);}
+    }else s->scs_streak=0;
   }
   s->cell_poll = FALSE;
   g_object_unref(obj);
@@ -380,6 +428,8 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
       o = json_tokener_parse(json_object_to_json_string(s->cell));
       json_object_object_add(o,"recovery",recovery_status(s));
       json_object_object_add(o,"last_scan",last_scan(s));
+      json_object_object_add(o,"scs_evidence",json_object_get(s->scs_records));
+      air_num(o,"scs_observation_samples",MIN(s->scs_streak,3));
     }
     else if (!strcmp(method, "job"))
       o = s->cell_job ? json_object_get(s->cell_job->state)
@@ -584,8 +634,9 @@ int main(int argc, char **argv) {
   s.db_path = g_strdup("/etc/ckb01-modem/sms.db");
   s.cli_path = g_strdup("/usr/sbin/ckb01-modem");
   s.state_dir = g_strdup("/tmp");
-  char *backup_to=NULL;
+  char *backup_to=NULL,*import_scs=NULL;
   GOptionEntry options[] = {
+      {"import-scs-proof",0,0,G_OPTION_ARG_FILENAME,&import_scs,"Import a verified historical lock report (no radio write)",NULL},
       {"backup-to",0,0,G_OPTION_ARG_FILENAME,&backup_to,"Create a consistent SMS snapshot and exit",NULL},
       {"volatile",0,0,G_OPTION_ARG_NONE,&s.volatile_history,"History is stored in RAM",NULL},
       {"db", 0, 0, G_OPTION_ARG_FILENAME, &s.db_path,
@@ -612,6 +663,9 @@ int main(int argc, char **argv) {
                s.store.db ? sqlite3_errmsg(s.store.db) : "open failed");
     return 1;
   }
+  char *scs_file=scs_path(&s);s.scs_records=read_json(scs_file);g_free(scs_file);
+  if(!s.scs_records||!json_object_is_type(s.scs_records,json_type_array)){if(s.scs_records)json_object_put(s.scs_records);s.scs_records=json_object_new_array();}
+  if(import_scs){json_object *raw=read_json(import_scs),*proof=air_scs_proof(raw);int rc=air_int(proof,"ok")?0:1;if(!rc)scs_add(&s,proof);g_print("%s\n",json_object_to_json_string(proof));json_object_put(proof);if(raw)json_object_put(raw);air_store_close(&s.store);return rc;}
   if(backup_to) {
     json_object *result=air_store_backup(&s.store,backup_to);
     int rc=is_ok(result)?0:1;g_print("%s\n",json_object_to_json_string(result));

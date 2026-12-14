@@ -47,6 +47,7 @@ int main(int argc,char **argv) {
  if(argc>=2&&!strcmp(argv[1],"encode")) {guint8 b[74];if(argc!=6||!cell_identity(b,atoi(argv[2]),atoi(argv[3]),atoi(argv[4]),atoi(argv[5])))return 1;char *s=hex_encode(b,74);puts(s);g_free(s);return 0;}
  if(argc==3&&!strcmp(argv[1],"scan")){GByteArray *b=hex_decode(argv[2],NULL);assert(b);json_object *r=cell_scan_decode(b->data,b->len);puts(json_object_to_json_string(r));int rc=good(r)?0:1;json_object_put(r);g_byte_array_unref(b);return rc;}
  assert(argc==2);scenario=argv[1];Modem m={0};m.cancel=g_cancellable_new();
+ if(!strcmp(scenario,"lock-wrong-nci"))setenv("CKB01_EXPECTED_NCI","1",1);
  bool scan=!strncmp(scenario,"scan-",5);
  if(scan && strcmp(scenario,"scan-unlocked")){active=true;assert(cell_identity(identity,447,533070,30,41));}
  bool recovery=!strncmp(scenario,"recover-",8);
@@ -62,7 +63,7 @@ int main(int argc,char **argv) {
   json_object_to_file(recovery_path,saved);json_object_put(saved);
  }
  char *recover_args[]={"recover",recovery_path};
- char *lock[]={"lock","447","533070","30","41"};char *clear[]={"clear"};
+ char *lock[]={"lock","447","533070",!strcmp(scenario,"lock-bad-scs")?"60":"30","41"};char *clear[]={"clear"};
  char *scan_args[]={"scan"};bool c=!strncmp(scenario,"clear",5);json_object *r=cell_control(&m,recovery?2:(c||scan)?1:5,recovery?recover_args:scan?scan_args:c?clear:lock);
  json_object_object_add(r,"test_sets",json_object_new_int(sets));json_object_object_add(r,"test_clears",json_object_new_int(clears));puts(json_object_to_json_string(r));
  g_queue_clear_full(&m.indications,(GDestroyNotify)qmi_message_unref);

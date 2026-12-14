@@ -8,7 +8,7 @@ class CellControl(unittest.TestCase):
  def setUpClass(cls):
   cls.tmp=tempfile.TemporaryDirectory(); p=pathlib.Path(cls.tmp.name);cls.exe=p/'cell-test'
   flags=subprocess.check_output(['pkg-config','--cflags','--libs','qmi-glib','qrtr-glib','json-c'],text=True).split()
-  subprocess.run(['cc','-std=c11','-D_GNU_SOURCE','-Wall','-Wextra','-Werror','-O1','-I'+str(SRC),'-DCKB01_CELL_JOURNAL="'+str(p/'journal.json')+'"','-DCKB01_CELL_LOCK="'+str(p/'radio.lock')+'"',str(FIX/'ckb01_cell_harness.c'),*[str(x) for x in SRC.glob('*.c') if x.name!='main.c'],'-Wl,--wrap=request','-Wl,--wrap=execute',*flags,'-o',str(cls.exe)],check=True)
+  subprocess.run(['cc','-std=c11','-D_GNU_SOURCE','-Wall','-Wextra','-Werror','-O1','-I'+str(SRC),'-DCKB01_LOCK_OBSERVE_US=5000000','-DCKB01_CELL_JOURNAL="'+str(p/'journal.json')+'"','-DCKB01_CELL_LOCK="'+str(p/'radio.lock')+'"',str(FIX/'ckb01_cell_harness.c'),*[str(x) for x in SRC.glob('*.c') if x.name!='main.c'],'-Wl,--wrap=request','-Wl,--wrap=execute',*flags,'-o',str(cls.exe)],check=True)
   cls.capture=json.loads((FIX/'ckb01_nr_scan.json').read_text())
  @classmethod
  def tearDownClass(cls):cls.tmp.cleanup()
@@ -19,6 +19,10 @@ class CellControl(unittest.TestCase):
  def test_n78_mask_and_pci_zero(self):
   r=self.run_cli('encode',0,640000,30,78);self.assertEqual(r.returncode,0)
   b=bytes.fromhex(r.stdout);self.assertEqual(len(b),74);self.assertEqual(b[:2],b'\0\0');self.assertEqual(b[10:26],bytes.fromhex('00000000000000000020000000000000'))
+ def test_same_pci_and_arfcn_with_wrong_nci_is_not_success(self):
+  d=json.loads(self.run_cli('lock-wrong-nci').stdout);self.assertFalse(d['ok']);self.assertFalse(d['serving_matches']);self.assertEqual(d['test_sets'],1);self.assertEqual(d['test_clears'],1)
+ def test_invalid_n41_scs_never_sends_set(self):
+  d=json.loads(self.run_cli('lock-bad-scs').stdout);self.assertFalse(d['ok']);self.assertEqual(d['test_sets'],0)
  def test_invalid_identity_rejected(self):
   for values in [(1008,504990,30,41),(928,0,30,41),(928,504990,1,41),(928,504990,30,513)]:self.assertNotEqual(self.run_cli('encode',*values).returncode,0)
  def test_real_scan_preserves_nci_and_unknown_scs(self):

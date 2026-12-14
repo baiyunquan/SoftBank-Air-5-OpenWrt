@@ -17,6 +17,12 @@ int main(int argc, char **argv) {
     o = air_wms_raw_decode(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "wms-event"))
     o = air_wms_event_decode(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "scs-proof")) {
+    json_object *p=json_tokener_parse(argv[2]);o=air_scs_proof(p);json_object_put(p);
+  }
+  else if (argc == 5 && !strcmp(argv[1], "scs-match")) {
+    json_object *p=json_tokener_parse(argv[2]),*q=json_tokener_parse(argv[3]);o=air_ok();air_bool(o,"ok",air_scs_matches(p,q,atoll(argv[4])));json_object_put(p);json_object_put(q);
+  }
   else if (argc == 4 && !strcmp(argv[1], "rf"))
     o = air_rf_decode(argv[2],argv[3]);
   else if (argc == 3 && !strcmp(argv[1], "iccid"))

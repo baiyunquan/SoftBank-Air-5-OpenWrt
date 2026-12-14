@@ -20,6 +20,8 @@ char *air_hex(const void *, size_t);
 json_object *air_sms_decode(const char *);
 json_object *air_sms_encode(const char *, const char *, unsigned);
 json_object *air_txrx_decode(const char *);
+gboolean air_scs_matches(json_object *,json_object *,int64_t);
+json_object *air_scs_proof(json_object *);
 json_object *air_rf_decode(const char *, const char *);
 json_object *air_wms_list_decode(const char *);
 json_object *air_wms_raw_decode(const char *);

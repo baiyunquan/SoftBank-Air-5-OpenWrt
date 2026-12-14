@@ -31,7 +31,8 @@ struct AirService {
   QmiDevice *device;
   QmiClient *clients[4]; /* NAS, DMS, WMS, UIM */
   GCancellable *cancel;
-  json_object *cache, *cell, *sms_status;
+  json_object *cache, *cell, *sms_status, *scs_records, *scs_candidate;
+  guint scs_streak;
   GHashTable *jobs;
   AirJob *cell_job, *sms_job;
 };

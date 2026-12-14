@@ -19,11 +19,18 @@ return view.extend({
   var summary = E('div'), taskNote = E('p', { role: 'status' }), result = E('pre', { style: 'white-space:pre-wrap;max-height:25em;overflow:auto' });
   var pci = E('input', { type: 'number', min: 0, max: 1007, placeholder: 'PCI 0–1007' });
   var arfcn = E('input', { type: 'number', min: 1, max: 3279165, placeholder: '32 位 NR-ARFCN' });
-  var scs = E('select', {}, [ E('option', { value: '' }, '请选择实测 SCS'), E('option', { value: 15 }, '15 kHz'), E('option', { value: 30 }, '30 kHz'), E('option', { value: 60 }, '60 kHz') ]);
+  var scs = E('select', {}, [ E('option', { value: '' }, '请选择实测 SCS'), E('option', { value: 15 }, '15 kHz'), E('option', { value: 30 }, '30 kHz') ]);
   var cells = E('table', { 'class': 'table' }), buttons = [];
   var scanNote = E('p'), selected = E('p', {id:'air5-cell-selection','aria-live':'polite'});
   var filter = E('input', {type:'search',placeholder:'筛选 PCI / ARFCN / PLMN / NCI',input:function(){renderCells();}});
   var sorter = E('select', {change:function(){renderCells();}}, [E('option',{value:'rsrp'},'按信号强度'),E('option',{value:'arfcn'},'按 ARFCN'),E('option',{value:'pci'},'按 PCI')]);
+  function evidenceFor(cell) {
+   var c=current.serving||{};
+   var now=current.observed_at||Date.now()/1000;
+   var records=(current.scs_evidence||[]).filter(function(r){return r.pci===cell.pci&&r.arfcn===cell.arfcn&&(cell.ncis||[]).indexOf(r.nci)!==-1&&(cell.plmns||[]).indexOf(r.plmn)!==-1&&r.plmn===c.plmn&&now-r.observed_at>=0&&now-r.observed_at<=604800;});
+   if(records.length&&!records.some(function(r){return r.scs_khz!==records[0].scs_khz;}))return {scs_khz:records[0].scs_khz,source:(records[0].source==='NAS-0x004d-0x5d-three-serving-samples'?'连续服务实测 ':'已验证锁定实测 ')+new Date(records[0].observed_at*1000).toLocaleString()};
+   return null;
+  }
   function renderCells() {
    var c = current.serving || {}, t = (current.lock || {}).target || {}, raw = ((cachedScan || {}).result || {}).cells || [];
    var query = String(filter.value || '').trim().toLowerCase();
@@ -34,9 +41,9 @@ return view.extend({
    list.forEach(function(cell){
     var observed = c.ok && cell.arfcn===c.arfcn && cell.pci===c.pci && (cell.ncis||[]).indexOf(c.nci)!==-1;
     var locked = (current.lock||{}).lock_state==='cell' && cell.arfcn===t.arfcn && cell.pci===t.pci;
-    var measured = observed ? c.scs_khz : cell.scs_khz;
-    var choose = E('button',{'class':'btn cbi-button',click:function(){pci.value=cell.pci;arfcn.value=cell.arfcn;scs.value=measured||'';selected.textContent='已选择 PCI '+cell.pci+' / ARFCN '+cell.arfcn+(measured?' / SCS '+measured+' kHz':'；SCS 未报告，请手动确认后锁定。');}},'选择');
-    var fields=[[observed?'当前驻留':'',locked?'锁定目标':''].filter(Boolean).join(' / '),cell.arfcn,cell.pci,cell.band?'n'+cell.band:'未知',(cell.plmns||[]).join(', '),(cell.ncis||[]).join(', '),cell.rsrp==null?'未报告':cell.rsrp,measured?measured+' kHz / '+(observed?'服务小区实测':'扫描报告'):'未报告 / 待确认',choose];
+    var evidence=evidenceFor(cell), measured=evidence?evidence.scs_khz:null;
+    var choose = E('button',{'class':'btn cbi-button',click:function(){pci.value=cell.pci;arfcn.value=cell.arfcn;scs.value=measured||'';selected.textContent='已选择 PCI '+cell.pci+' / ARFCN '+cell.arfcn+(measured?' / SCS '+measured+' kHz':'；尚无目标 SCS 证据，暂不允许锁定。');}},'选择');
+    var fields=[[observed?'当前驻留':'',locked?'锁定目标':''].filter(Boolean).join(' / '),cell.arfcn,cell.pci,cell.band?'n'+cell.band:'未知',(cell.plmns||[]).join(', '),(cell.ncis||[]).join(', '),cell.rsrp==null?'未报告':cell.rsrp,measured?measured+' kHz / '+evidence.source:'未报告 / 待确认',choose];
     cells.appendChild(E('tr',{'class':'tr'+(observed?' air5-serving':'')},fields.map(function(v){return E('td',{'class':'td'},typeof v==='object'?[v]:String(v));})));
    });
   }
@@ -69,6 +76,12 @@ return view.extend({
    if (action === 'lock' && (pci.value === '' || arfcn.value === '' || !scs.value || !Number.isInteger(p) || p<0 || p>1007 || !Number.isInteger(a) || a<1 || a>3279165)) {
     ui.addNotification(null, E('p', {}, '请填写有效 PCI、NR-ARFCN 和实测 SCS。'));return;
    }
+   if(action==='lock') {
+    var c=current.serving||{}, rows=(((cachedScan||{}).result||{}).cells||[]).slice();
+    if(c.ok)rows.push({pci:c.pci,arfcn:c.arfcn,ncis:[c.nci],plmns:[c.plmn]});
+    var matched=rows.some(function(cell){var e=evidenceFor(cell);return cell.pci===p&&cell.arfcn===a&&e&&e.scs_khz===s;});
+    if(!matched){ui.addNotification(null,E('p',{},'SCS 未确认或与实测不符，未发送锁定命令。请刷新扫描并选择已有实测证据的目标。'));return;}
+   }
    buttons.forEach(function(b) { b.disabled = true; });
    return start(action, p || 0, a || 0, s || 0, 41).then(function(r) {
     if (!r.ok) throw new Error(r.error || '提交失败');
@@ -84,7 +97,7 @@ return view.extend({
   var recoveryButton = E('button', { 'class':'btn cbi-button-action', disabled:true, click:function() { return submit('recover'); } }, '恢复中断前的原锁');
   var cancelButton = E('button', { 'class': 'btn', disabled: true, click: function() { return cancel(currentJob.id).catch(function(e) { ui.addNotification(null,E('p',{},e.message)); }); } }, '取消扫描并恢复');
   var placeholders = E('div', { 'class': 'air5-toolbar' }, ['LTE 小区锁定（待实现）','NR NSA 锁定（待实现）','其他 NR 频段（待实现）'].map(function(t) { return E('button', { 'class':'btn',disabled:true },t); }));
-  var node = E('div', {}, [E('h2', {}, 'CKB01 小区扫描与锁定'), E('p', {}, '本版已实测 n41 / NR SA。按 PCI + ARFCN 锁定，NCI 用于核验身份；同一 PCI 可能复用。未报告的邻区 SCS 保持未知，不自动套用服务小区数值。'), summary,
+  var node = E('div', {}, [E('h2', {}, 'CKB01 小区扫描与锁定'), E('p', {}, '本版已实测 n41 / NR SA。按 PCI + ARFCN 锁定，并核对 NCI；同一 PCI 可能复用。SCS 从连续服务观测或已验证锁定历史自动填充，无证据时不发送锁定。'), summary,
    E('div', { 'class': 'cbi-section' }, [E('h3', {}, '目标（n41）'), pci, ' ', arfcn, ' ', scs, E('p', {}, '锁定后会读回配置，并连续核对实际驻留；失败时尝试回滚。目标不会在重启时自动重施加。'), selected, E('div', {}, buttons.concat([cancelButton,recoveryButton]))]), placeholders,
    E('p', {}, '扫描会暂时解除活动的小区锁，完成或失败后自动恢复原配置并核对驻留；期间蜂窝连接可能短暂波动。'),
    taskNote,

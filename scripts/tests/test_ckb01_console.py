@@ -63,6 +63,24 @@ class ConsoleContracts(unittest.TestCase):
         self.assertEqual(r['conversations'][0]['unread'],1)
         self.assertEqual(self.store('conversations','SIM-A','missing')['total'],0)
 
+    def test_scs_proof_requires_raw_readback_and_observed_serving(self):
+        raw=(928).to_bytes(2,'little')+(1).to_bytes(4,'little')+(504990).to_bytes(4,'little')+bytes([0,0,0,0,0,1])+bytes(58)
+        proof={'ok':True,'operation':'lock','readback_matches':True,'serving_matches':True,
+          'response':{'ok':True},'readback':{'ok':True,'config_type':0,'tlvs':{'11':raw.hex()}},
+          'serving':{'ok':True,'sa':True,'pci':928,'arfcn':504990,'scs_khz':30,'nci':'21794766949','plmn':'46000','system_raw':{'unix_time':1797070000,'tlvs':{'5d':'01000000'}}}}
+        self.assertTrue(self.run_cli('scs-proof',json.dumps(proof))['ok'])
+        proof['serving']['scs_khz']=15
+        self.assertFalse(self.run_cli('scs-proof',json.dumps(proof))['ok'])
+        proof['serving']['scs_khz']=30;proof['serving_matches']=False
+        self.assertFalse(self.run_cli('scs-proof',json.dumps(proof))['ok'])
+
+    def test_scs_history_matches_full_identity_not_pci_alone(self):
+        r={'plmn':'46000','nci':'1','pci':0,'arfcn':533070,'scs_khz':30,'observed_at':100}
+        for changes,expected in [({},True),({'nci':'2'},False),({'plmn':'46001'},False),({'scs_khz':15},False)]:
+            s={**r,**changes}
+            self.assertEqual(self.run_cli('scs-match',json.dumps(r),json.dumps(s),101)['ok'],expected)
+        self.assertFalse(self.run_cli('scs-match',json.dumps(r),json.dumps(r),100+604801)['ok'])
+
     def test_gsm7_decoding(self):
         m = self.run_cli('decode', '000402812100006221412143652305e8329bfd06')
         self.assertEqual(m['text'], 'hello')

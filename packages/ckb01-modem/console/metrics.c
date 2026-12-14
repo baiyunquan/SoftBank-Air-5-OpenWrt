@@ -101,3 +101,43 @@ json_object *air_rf_decode(const char *extended, const char *bandwidth) {
     g_byte_array_unref(w);
   return o;
 }
+
+/* SCS evidence is scoped to the full observed identity, never a PCI/ARFCN alone. */
+gboolean air_scs_matches(json_object *r,json_object *t,int64_t now) {
+  int64_t age=now-air_int(r,"observed_at"),scs=air_int(r,"scs_khz");
+  return age>=0&&age<=604800&&(scs==15||scs==30)&&
+    strlen(air_str(r,"plmn"))>=5&&strlen(air_str(r,"nci"))>0&&
+    !strcmp(air_str(r,"plmn"),air_str(t,"plmn"))&&
+    !strcmp(air_str(r,"nci"),air_str(t,"nci"))&&
+    air_int(r,"pci")==air_int(t,"pci")&&air_int(r,"arfcn")==air_int(t,"arfcn")&&
+    scs==air_int(t,"scs_khz");
+}
+json_object *air_scs_proof(json_object *proof) {
+  json_object *r=proof,*s=NULL,*b=NULL,*ack=NULL,*sys=NULL,*tlvs=NULL,*rawsys=NULL;
+  json_object_object_get_ex(proof,"result",&r);if(!r)r=proof;
+  json_object_object_get_ex(r,"serving",&s);json_object_object_get_ex(r,"readback",&b);
+  json_object_object_get_ex(r,"response",&ack);
+  json_object_object_get_ex(b,"tlvs",&tlvs);
+  json_object_object_get_ex(s,"system_raw",&sys);json_object_object_get_ex(sys,"tlvs",&rawsys);
+  GByteArray *id=air_unhex(air_str(tlvs,"11")),*sc=air_unhex(air_str(rawsys,"5d"));
+  gboolean valid=air_int(r,"ok")&&air_int(r,"readback_matches")&&air_int(r,"serving_matches")&&
+    air_int(s,"ok")&&air_int(s,"sa")&&air_int(ack,"ok")&&air_int(b,"ok")&&
+    air_int(b,"config_type")==0&&id&&id->len==74&&sc&&sc->len==4;
+  if(valid){
+    unsigned n=u32(id->data+2);valid=n<=1&&u32(sc->data)==n&&
+      air_int(s,"pci")== (id->data[0]|id->data[1]<<8)&&
+      air_int(s,"arfcn")==u32(id->data+6)&&air_int(s,"scs_khz")== (n?30:15);
+    for(unsigned i=10;i<74;i++)if(id->data[i]!=(i==15?1:0))valid=FALSE;
+  }
+  valid=valid&&strlen(air_str(s,"plmn"))>=5&&strlen(air_str(s,"nci"))>0&&air_int(sys,"unix_time")>0;
+  json_object *o=valid?air_ok():air_error("INVALID_SCS_PROOF","Need successful SET, exact n41 readback and matching observed SCS/serving identity");
+  if(valid){
+    const char *keys[]={"plmn","nci"};for(unsigned i=0;i<2;i++)air_text(o,keys[i],air_str(s,keys[i]));
+    air_num(o,"pci",air_int(s,"pci"));air_num(o,"arfcn",air_int(s,"arfcn"));air_num(o,"scs_khz",air_int(s,"scs_khz"));
+    air_num(o,"observed_at",air_int(sys,"unix_time"));air_text(o,"source","verified-lock-and-serving");
+    char *hash=g_compute_checksum_for_string(G_CHECKSUM_SHA256,json_object_to_json_string(proof),-1);air_text(o,"proof_sha256",hash);g_free(hash);
+  }
+  if(id)g_byte_array_unref(id);
+  if(sc)g_byte_array_unref(sc);
+  return o;
+}
