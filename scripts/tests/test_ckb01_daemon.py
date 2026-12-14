@@ -106,6 +106,26 @@ class DaemonContracts(unittest.TestCase):
         self.assertEqual(r['messages'][0]['state'],'unknown')
         self.assertIn('outcome unknown',r['messages'][0]['error'])
 
+    def test_restart_retains_job_evidence_and_marks_interrupted_work(self):
+        self.stop(self.proc)
+        jobs=self.path/'ckb01-jobs';jobs.mkdir(exist_ok=True)
+        jid='fce1dbdf-25ea-4d71-b78e-ed78e5aa5abe'
+        (jobs/jid).write_text(json.dumps({'id':jid,'action':'scan','state':'running','started_at':10,
+           'host_boot_id':pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()}))
+        self.proc=subprocess.Popen([str(self.bin),'--ubus',self.sock,'--db',str(self.path/'sms.db'),
+                                    '--state-dir',str(self.path),'--cli','/not/a/real/modem'],env=self.env,
+                                   stdout=self.log,stderr=self.log)
+        self.addCleanup(self.stop,self.proc)
+        for _ in range(60):
+            try:
+                r=self.call('ckb01.job','get',{'id':jid})
+                if r.get('state'):break
+            except AssertionError:pass
+            time.sleep(.02)
+        self.assertEqual(r.get('state'),'failed',r)
+        self.assertEqual(r['result']['code'],'SERVICE_RESTARTED')
+        self.assertEqual(self.call('ckb01.cell','job')['id'],jid)
+
     def test_idle_service_stops_without_waiting_for_poll_interval(self):
         self.proc.terminate()
         try:self.proc.wait(timeout=1.5)

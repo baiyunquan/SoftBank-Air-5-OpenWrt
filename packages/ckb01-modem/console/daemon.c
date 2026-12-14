@@ -56,6 +56,8 @@ AirJob *air_job_new(AirService *s, const char *action) {
     g_hash_table_iter_init(&it, s->jobs);
     while (g_hash_table_iter_next(&it, &k, &v))
       if (!air_job_running(v) && v != s->cell_job && v != s->sms_job) {
+        char *dir=g_build_filename(s->state_dir,"ckb01-jobs",NULL),*file=g_build_filename(dir,k,NULL);
+        unlink(file);g_free(file);g_free(dir);
         g_hash_table_iter_remove(&it);
         break;
       }
@@ -67,6 +69,10 @@ AirJob *air_job_new(AirService *s, const char *action) {
   j->started = g_get_monotonic_time();
   air_text(j->state, "id", j->id);
   air_text(j->state, "action", action);
+  char *boot=NULL;
+  if(g_file_get_contents("/proc/sys/kernel/random/boot_id",&boot,NULL,NULL))
+    air_text(j->state,"host_boot_id",g_strstrip(boot));
+  g_free(boot);
   air_text(j->state, "state", "queued");
   air_text(j->state, "phase", "queued");
   air_num(j->state, "started_at", time(NULL));
@@ -98,6 +104,27 @@ void air_job_finish(AirJob *j, json_object *o) {
   }
   job_save(j);
   air_publish(j->service, "ckb01.job", j->state);
+}
+static void jobs_load(AirService *s) {
+  char *path=g_build_filename(s->state_dir,"ckb01-jobs",NULL), *boot=NULL;
+  GDir *dir=g_dir_open(path,0,NULL);
+  if(!dir||!g_file_get_contents("/proc/sys/kernel/random/boot_id",&boot,NULL,NULL)) {
+    if(dir){g_dir_close(dir);}g_free(path);g_free(boot);return;
+  }
+  const char *name;g_strstrip(boot);
+  while((name=g_dir_read_name(dir))&&g_hash_table_size(s->jobs)<128) {
+    if(!g_uuid_string_is_valid(name))continue;
+    char *file=g_build_filename(path,name,NULL);json_object *state=read_json(file);g_free(file);
+    if(!state)continue;
+    if(strcmp(air_str(state,"id"),name)||strcmp(air_str(state,"host_boot_id"),boot)) {json_object_put(state);continue;}
+    AirJob *j=g_new0(AirJob,1);j->service=s;j->id=g_strdup(name);j->state=state;
+    g_hash_table_insert(s->jobs,g_strdup(name),j);
+    if(air_job_running(j))air_job_finish(j,air_error("SERVICE_RESTARTED","Service restarted; inspect recovery status before another radio operation"));
+    const char *a=air_str(state,"action");
+    if((!strcmp(a,"scan")||!strcmp(a,"lock")||!strcmp(a,"clear")||!strcmp(a,"recover"))&&
+       (!s->cell_job||air_int(state,"started_at")>=air_int(s->cell_job->state,"started_at")))s->cell_job=j;
+  }
+  g_dir_close(dir);g_free(path);g_free(boot);
 }
 static json_object *job_ack(AirJob *j) {
   json_object *o = air_ok();
@@ -589,6 +616,7 @@ int main(int argc, char **argv) {
   s.cell = air_error("TRANSPORT_OFFLINE", "Waiting for control transport");
   s.sms_status = air_error("TRANSPORT_OFFLINE", "Waiting for WMS");
   s.jobs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, job_free);
+  jobs_load(&s);
   s.cancel = g_cancellable_new();
   s.loop = g_main_loop_new(NULL, FALSE);
   bus_connect(&s);

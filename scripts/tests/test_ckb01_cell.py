@@ -47,7 +47,7 @@ class CellControl(unittest.TestCase):
  def test_scan_restore_failure_is_not_success(self):
   d=json.loads(self.run_cli('scan-restore-fail').stdout);self.assertFalse(d['ok']);self.assertTrue(d['restoration_pending']);self.assertEqual(d['test_sets'],1);self.assertEqual(d['test_clears'],1)
  def test_cancelled_scan_restores_config_without_retrying(self):
-  d=json.loads(self.run_cli('scan-cancel').stdout);self.assertFalse(d['ok']);self.assertTrue(d['abort']['ok']);self.assertTrue(d['restore']['configuration_matches']);self.assertEqual(d['test_sets'],1)
+  d=json.loads(self.run_cli('scan-cancel').stdout);self.assertFalse(d['ok']);self.assertTrue(d['abort']['ok']);self.assertTrue(d['restore']['configuration_matches']);self.assertTrue(d['restore']['serving_matches']);self.assertFalse(d['restoration_pending']);self.assertEqual(d['test_sets'],1)
  def test_scan_without_active_config_does_not_change_lock(self):
   d=json.loads(self.run_cli('scan-unlocked').stdout);self.assertTrue(d['ok']);self.assertEqual(d['test_sets'],0);self.assertEqual(d['test_clears'],0)
 if __name__=='__main__':unittest.main()

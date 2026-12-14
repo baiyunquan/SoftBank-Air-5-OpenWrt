@@ -354,7 +354,9 @@ static json_object *restore_scan_lock(Modem *m, const guint8 identity[74],
   unsigned consecutive = 0;
   json_object *now = NULL;
   gint64 until = g_get_monotonic_time() + 60000000;
-  while (exact && !modem_stopping && g_get_monotonic_time() < until) {
+  /* Cleanup has its own fresh cancellable and a 60-second bounded grace.
+   * SIGTERM cancels the scan, not verification of the restored lock. */
+  while (exact && g_get_monotonic_time() < until) {
     if (now)
       json_object_put(now);
     now = serving(m);
