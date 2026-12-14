@@ -1,0 +1,158 @@
+"""Native SMS/PDU/SQLite and radio contracts; no modem or sent messages."""
+import json
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SRC = ROOT / 'packages/ckb01-modem/console'
+PDU = '0004028121000862214121436523044f60597d'
+PART1 = '0044028121000862214121436523080500032a02014f60'
+PART2 = '0044028121000862214121436523080500032a0202597d'
+
+class ConsoleContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix='air5-console-test-')
+        cls.bin = pathlib.Path(cls.tmp.name) / 'console-test'
+        flags = subprocess.check_output(['pkg-config', '--cflags', '--libs',
+                                         'gio-2.0', 'json-c', 'sqlite3'], text=True).split()
+        proc = subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra',
+                               '-Werror', '-I'+str(SRC), str(ROOT/'scripts/tests/fixtures/ckb01_console_harness.c'),
+                               str(SRC/'sms.c'), str(SRC/'store.c'), str(SRC/'metrics.c'),
+                               str(SRC/'vendor/pdu.c'), str(SRC/'vendor/ucs2_to_utf8.c'),
+                               *flags, '-o', str(cls.bin)], text=True, capture_output=True)
+        cls.build = proc
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.assertEqual(self.build.returncode, 0, 'Native console not implemented:\n'+self.build.stderr)
+        self.dbdir = tempfile.TemporaryDirectory(prefix='air5-sms-db-')
+        self.db = str(pathlib.Path(self.dbdir.name)/'sms.db')
+        self.addCleanup(self.dbdir.cleanup)
+
+    def run_cli(self, *args):
+        p = subprocess.run([str(self.bin), *map(str,args)], text=True, capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def store(self, command, *args):
+        return self.run_cli('store', self.db, command, *args)
+
+    def ingest(self, pdu=PDU, idx=1, sim='SIM-A', storage='ME'):
+        return self.store('ingest', sim, storage, idx, pdu, 1)
+
+    def test_deliver_ucs2_and_scts_timezone(self):
+        m = self.run_cli('decode', PDU)
+        self.assertTrue(m['ok'])
+        self.assertEqual(m['sender'], '12')
+        self.assertEqual(m['text'], '你好')
+        self.assertEqual(m['time_iso'], '2026-12-14T04:34:56Z')
+
+    def test_gsm7_decoding(self):
+        m = self.run_cli('decode', '000402812100006221412143652305e8329bfd06')
+        self.assertEqual(m['text'], 'hello')
+
+    def test_bad_pdu_stays_error_not_empty_message(self):
+        for pdu in ['', '00', PDU[:-2], PDU+'00', 'gg', '0004ff8121']:
+            self.assertFalse(self.run_cli('decode', pdu)['ok'], pdu)
+
+    def test_unicode_send_multipart_and_local_number(self):
+        r = self.run_cli('encode', '10086', '你好'*45, 42)
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['parts'], 2)
+        p = bytes.fromhex(r['pdus'][0])
+        self.assertEqual(p[4], 0x81)
+        self.assertIn(bytes.fromhex('0500032a0201'), p)
+
+    def test_invalid_number_and_blank_send_rejected(self):
+        self.assertFalse(self.run_cli('encode', '12;reboot', 'hello', 1)['ok'])
+        self.assertFalse(self.run_cli('encode', '10086', '', 1)['ok'])
+
+    def test_ingest_is_durable_and_deduplicated(self):
+        first = self.ingest()
+        self.assertTrue(first['ok'])
+        self.ingest()
+        r = self.store('list', 'SIM-A', '', '')
+        self.assertEqual(r['total'], 1)
+        self.assertEqual(r['messages'][0]['text'], '你好')
+        self.assertFalse(r['messages'][0]['is_read'])
+
+    def test_same_pdu_in_two_stores_is_one_logical_message(self):
+        self.ingest(storage='ME')
+        self.ingest(storage='SM', idx=4)
+        r = self.store('list', 'SIM-A', '', '')
+        self.assertEqual(r['total'], 1)
+        self.assertEqual(len(self.store('sources', 'SIM-A', r['messages'][0]['id'])['sources']), 2)
+
+    def test_sim_isolation_and_search(self):
+        self.ingest()
+        self.ingest(sim='SIM-B')
+        self.assertEqual(self.store('list', 'SIM-A', '你好', '')['total'], 1)
+        self.assertEqual(self.store('list', 'SIM-A', 'missing', '')['total'], 0)
+        self.assertEqual(self.store('list', 'SIM-B', '', '')['total'], 1)
+
+    def test_out_of_order_multipart_completes_one_message(self):
+        self.ingest(PART2, 2)
+        r = self.store('list', 'SIM-A', '', '')
+        self.assertFalse(r['messages'][0]['complete'])
+        self.ingest(PART1, 1)
+        r = self.store('list', 'SIM-A', '', '')
+        self.assertEqual(r['total'], 1)
+        self.assertEqual(r['messages'][0]['text'], '你好')
+        self.assertTrue(r['messages'][0]['complete'])
+        self.assertEqual(r['messages'][0]['parts'], 2)
+
+    def test_read_mark_survives_repeat_import(self):
+        self.ingest()
+        mid = self.store('list','SIM-A','','')['messages'][0]['id']
+        self.store('mark', 'SIM-A', mid, 1)
+        self.ingest()
+        self.assertTrue(self.store('list','SIM-A','','')['messages'][0]['is_read'])
+
+    def test_deleted_archive_not_resurrected_but_reused_index_imports(self):
+        self.ingest()
+        mid = self.store('list','SIM-A','','')['messages'][0]['id']
+        self.store('delete', 'SIM-A', mid)
+        self.ingest()
+        self.assertEqual(self.store('list','SIM-A','','')['total'], 0)
+        self.ingest(PDU.replace('4f60597d','4f605978'),1)
+        self.assertEqual(self.store('list','SIM-A','','')['total'], 1)
+
+    def test_send_request_idempotency_and_conflict(self):
+        one = self.store('reserve', 'SIM-A','request-1','10086','hello')
+        self.assertTrue(one['new'])
+        again = self.store('reserve', 'SIM-A','request-1','10086','hello')
+        self.assertFalse(again['new'])
+        self.assertEqual(one['id'],again['id'])
+        bad = self.store('reserve','SIM-A','request-1','10086','other')
+        self.assertFalse(bad['ok'])
+
+    def test_partial_send_never_claims_success(self):
+        m = self.store('reserve','SIM-A','request-1','10086','你好'*45)
+        self.store('sent', 'SIM-A',m['id'],'partial',1,2,'timeout')
+        r = self.store('list','SIM-A','','')['messages'][0]
+        self.assertEqual(r['state'],'partial')
+        self.assertEqual(r['sent_parts'],1)
+        self.assertEqual(r['parts'],2)
+
+    def test_txrx_units_unknown_chains_and_zero_tx(self):
+        # RX0: tuned, -622 rx, -114 ECIO, -999 RSCP, -735 RSRP, phase0.
+        raw = '1015000192fdffff8effffff19fcffff21fdffff000000001205000100000000'
+        r = self.run_cli('txrx',raw)
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['rx'][0]['power_dbm'],-62.2)
+        self.assertEqual(r['rx'][0]['rsrp_dbm'],-73.5)
+        self.assertEqual(r['rx'][0]['ecio_db'],-11.4)
+        self.assertEqual(len(r['rx']),1)
+        self.assertEqual(r['tx']['power_dbm'],0)
+
+    def test_truncated_txrx_rejected(self):
+        self.assertFalse(self.run_cli('txrx','10150001')['ok'])
+
+if __name__ == '__main__':
+    unittest.main()
