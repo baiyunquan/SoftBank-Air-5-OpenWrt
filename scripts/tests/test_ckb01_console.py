@@ -17,10 +17,11 @@ class ConsoleContracts(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='air5-console-test-')
         cls.bin = pathlib.Path(cls.tmp.name) / 'console-test'
         flags = subprocess.check_output(['pkg-config', '--cflags', '--libs',
-                                         'gio-2.0', 'json-c', 'sqlite3'], text=True).split()
+                                         'gio-2.0', 'qmi-glib', 'json-c', 'sqlite3'], text=True).split()
         proc = subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra',
                                '-Werror', '-I'+str(SRC), str(ROOT/'scripts/tests/fixtures/ckb01_console_harness.c'),
                                str(SRC/'sms.c'), str(SRC/'store.c'), str(SRC/'metrics.c'),
+                               str(SRC/'wire.c'),
                                str(SRC/'vendor/pdu.c'), str(SRC/'vendor/ucs2_to_utf8.c'),
                                *flags, '-o', str(cls.bin)], text=True, capture_output=True)
         cls.build = proc
@@ -153,6 +154,49 @@ class ConsoleContracts(unittest.TestCase):
 
     def test_truncated_txrx_rejected(self):
         self.assertFalse(self.run_cli('txrx','10150001')['ok'])
+
+    def test_wms_list_real_count_and_tag_layout(self):
+        r=self.run_cli('wms-list','0200000007000000011200000000')
+        self.assertEqual(r['entries'],[{'index':7,'tag':1},{'index':18,'tag':0}])
+        for raw in ['020000000700000001','ffffffff','0000000000']:
+            self.assertFalse(self.run_cli('wms-list',raw)['ok'])
+
+    def test_wms_raw_requires_exact_length_and_keeps_original_tag(self):
+        raw='0106'+(len(PDU)//2).to_bytes(2,'little').hex()+PDU
+        r=self.run_cli('wms-raw',raw)
+        self.assertEqual(r['pdu'],PDU)
+        self.assertEqual(r['tag'],1)
+        self.assertFalse(self.run_cli('wms-raw',raw[:-2])['ok'])
+
+    def test_stored_and_transfer_events_decode_ack_transaction(self):
+        self.assertEqual(self.run_cli('wms-event','1005000107000000')['index'],7)
+        # TLV11: ack-required=0, transaction 0x1234, format6, raw PDU length.
+        data='003412000006'+(len(PDU)//2).to_bytes(2,'little').hex()+PDU
+        r=self.run_cli('wms-event','11'+(len(data)//2).to_bytes(2,'little').hex()+data)
+        self.assertTrue(r['ack_required'])
+        self.assertEqual(r['transaction'],0x1234)
+        self.assertEqual(r['pdu'],PDU)
+
+    def test_ascii_send_uses_gsm7_and_does_not_waste_unicode_parts(self):
+        r=self.run_cli('encode','10086','hello',9)
+        self.assertEqual(r['encoding'],'gsm7')
+        self.assertTrue(r['pdus'][0].endswith('05e8329bfd06'))
+
+    def test_live_n41_rf_enums_and_extended_32_bit_channel(self):
+        r=self.run_cli('rf','010c03019eb40700','010c11000000')
+        self.assertEqual(r['band'],41)
+        self.assertEqual(r['arfcn'],504990)
+        self.assertEqual(r['bandwidth_mhz'],100)
+
+    def test_uim_iccid_preserves_nibbles_not_only_decimal_digits(self):
+        # Matches the actual EF_ICCID returned by the running module.
+        r=self.run_cli('iccid','0a009868200f6162af305198')
+        self.assertEqual(r['iccid'],'898602f01626fa031589')
+        self.assertFalse(self.run_cli('iccid','0b009868200f6162af305198')['ok'])
+
+    def test_wms_missing_argument_fallback_supplies_explicit_tag(self):
+        self.assertEqual(self.run_cli('wms-list-input',1,0)['tlvs'],'010100011101000012010001')
+        self.assertEqual(self.run_cli('wms-list-input',1,1)['tlvs'],'010100011101000112010001')
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "console.h"
+#include <libqmi-glib.h>
 #include <string.h>
 static guint32 u32(const guint8 *p) {
   guint32 v;
@@ -57,4 +58,46 @@ bad:
   g_byte_array_unref(b);
   json_object_put(o);
   return air_error("INVALID_TLV", "Truncated TX/RX response");
+}
+
+json_object *air_rf_decode(const char *extended, const char *bandwidth) {
+  GByteArray *b = air_unhex(extended), *w = air_unhex(bandwidth);
+  json_object *o = air_ok();
+  if (b && b->len >= 1 && b->data[0] && b->len == 1 + b->data[0] * 7U) {
+    unsigned iface = b->data[1], band = b->data[2] | (b->data[3] << 8);
+    const char *name = qmi_nas_active_band_get_string(band);
+    air_text(o, "rat", iface == 12 ? "nr" : iface == 8 ? "lte" : "other");
+    air_text(o, "band_name", name);
+    air_num(o, "band_enum", band);
+    if (name) {
+      const char *dash = strrchr(name, '-');
+      char *end = NULL;
+      if (dash) {
+        long n = strtol(dash + 1, &end, 10);
+        if (end && !*end && n > 0)
+          air_num(o, "band", n);
+      }
+    }
+    air_num(o, "arfcn", u32(b->data + 4));
+  } else {
+    air_bool(o, "ok", FALSE);
+    air_text(o, "error", "No valid extended RF band information");
+  }
+  if (w && w->len >= 6 && w->len == 1 + w->data[0] * 5U) {
+    unsigned val = u32(w->data + 2);
+    const char *name = qmi_nas_dl_bandwidth_get_string(val);
+    air_num(o, "bandwidth_enum", val);
+    air_text(o, "bandwidth_name", name);
+    if (name && g_str_has_prefix(name, "5gnr-")) {
+      char *end = NULL;
+      long n = strtol(name + 5, &end, 10);
+      if (end && !*end && n > 0)
+        air_num(o, "bandwidth_mhz", n);
+    }
+  }
+  if (b)
+    g_byte_array_unref(b);
+  if (w)
+    g_byte_array_unref(w);
+  return o;
 }

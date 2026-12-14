@@ -246,11 +246,115 @@ bad:
            : air_error("INVALID_PDU",
                        "Malformed, truncated or unsupported SMS-DELIVER PDU");
 }
+static json_object *gsm_submit(const char *phone, const char *text,
+                               unsigned ref) {
+  const char *alphabet =
+      "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\033ÆæßÉ "
+      "!\"#¤%&'()*+,-./"
+      "0123456789:;<=>?"
+      "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+  char number[22];
+  if (sms_normalize_number(phone, number, sizeof(number)))
+    return NULL;
+  GByteArray *sept = g_byte_array_new();
+  for (const char *p = text; *p; p = g_utf8_next_char(p)) {
+    gunichar ch = g_utf8_get_char(p);
+    int code = -1;
+    for (unsigned i = 0; i < 128; i++)
+      if (i != 27 &&
+          g_utf8_get_char(g_utf8_offset_to_pointer(alphabet, i)) == ch) {
+        code = i;
+        break;
+      }
+    if (code >= 0) {
+      guint8 c = code;
+      g_byte_array_append(sept, &c, 1);
+      continue;
+    }
+    for (unsigned i = 0; i < 128; i++)
+      if (ext(i) == ch && ch != 0xfffd) {
+        code = i;
+        break;
+      }
+    if (code < 0) {
+      g_byte_array_unref(sept);
+      return NULL;
+    }
+    guint8 c[2] = {27, code};
+    g_byte_array_append(sept, c, 2);
+  }
+  if (sept->len > 16 * 153) {
+    g_byte_array_unref(sept);
+    return NULL;
+  }
+  unsigned total = 0, pos = 0, limit = sept->len > 160 ? 153 : 160;
+  while (pos < sept->len) {
+    unsigned n = MIN(limit, sept->len - pos);
+    if (pos + n < sept->len && sept->data[pos + n - 1] == 27)
+      n--;
+    pos += n;
+    total++;
+  }
+  if (total > 16) {
+    g_byte_array_unref(sept);
+    return NULL;
+  }
+  json_object *o = air_ok(), *a = json_object_new_array();
+  pos = 0;
+  for (unsigned part = 1; part <= total; part++) {
+    guint8 raw[256] = {0};
+    unsigned k = 0, n = MIN(limit, sept->len - pos);
+    if (pos + n < sept->len && sept->data[pos + n - 1] == 27)
+      n--;
+    raw[k++] = 0;
+    raw[k++] = total > 1 ? 0x51 : 0x11;
+    raw[k++] = 0;
+    const char *digits = number + (number[0] == '+');
+    unsigned length = strlen(digits);
+    raw[k++] = length;
+    raw[k++] = number[0] == '+' ? 0x91 : 0x81;
+    for (unsigned i = 0; i < length; i += 2)
+      raw[k++] = (digits[i] - '0') |
+                 ((i + 1 < length ? digits[i + 1] - '0' : 15) << 4);
+    raw[k++] = 0;
+    raw[k++] = 0;
+    raw[k++] = 0xb0;
+    unsigned skip = total > 1 ? 7 : 0;
+    raw[k++] = n + skip;
+    if (total > 1) {
+      raw[k] = 5;
+      raw[k + 1] = 0;
+      raw[k + 2] = 3;
+      raw[k + 3] = ref;
+      raw[k + 4] = total;
+      raw[k + 5] = part;
+    }
+    for (unsigned i = 0; i < n; i++)
+      for (unsigned bit = 0; bit < 7; bit++)
+        if (sept->data[pos + i] & (1 << bit)) {
+          unsigned at = (skip + i) * 7 + bit;
+          raw[k + at / 8] |= 1 << (at % 8);
+        }
+    unsigned bytes = ((skip + n) * 7 + 7) / 8;
+    char *hex = air_hex(raw, k + bytes);
+    json_object_array_add(a, json_object_new_string(hex));
+    g_free(hex);
+    pos += n;
+  }
+  g_byte_array_unref(sept);
+  air_num(o, "parts", total);
+  air_text(o, "encoding", "gsm7");
+  json_object_object_add(o, "pdus", a);
+  return o;
+}
 json_object *air_sms_encode(const char *phone, const char *text, unsigned ref) {
   if (!phone || !text || !*text || !g_utf8_validate(text, -1, NULL) ||
       strlen(text) > 8192)
     return air_error("INVALID_SMS",
                      "Recipient and nonempty UTF-8 text required");
+  json_object *gsm = gsm_submit(phone, text, ref);
+  if (gsm)
+    return gsm;
   unsigned char pdus[SMS_MAX_PARTS][SMS_MAX_PDU_LENGTH];
   int lengths[SMS_MAX_PARTS];
   int n = pdu_encode_ucs2_parts(phone, text, pdus, lengths, SMS_MAX_PARTS, ref);
@@ -259,6 +363,7 @@ json_object *air_sms_encode(const char *phone, const char *text, unsigned ref) {
                      "Invalid recipient/text or message exceeds 16 parts");
   json_object *o = air_ok(), *a = json_object_new_array();
   air_num(o, "parts", n);
+  air_text(o, "encoding", "utf16");
   for (int i = 0; i < n; i++) {
     char *h = air_hex(pdus[i], lengths[i]);
     json_object_array_add(a, json_object_new_string(h));

@@ -11,6 +11,20 @@ int main(int argc, char **argv) {
     o = air_sms_encode(argv[2], argv[3], atoi(argv[4]));
   else if (argc == 3 && !strcmp(argv[1], "txrx"))
     o = air_txrx_decode(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "wms-list"))
+    o = air_wms_list_decode(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "wms-raw"))
+    o = air_wms_raw_decode(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "wms-event"))
+    o = air_wms_event_decode(argv[2]);
+  else if (argc == 4 && !strcmp(argv[1], "rf"))
+    o = air_rf_decode(argv[2],argv[3]);
+  else if (argc == 3 && !strcmp(argv[1], "iccid"))
+    o = air_iccid_decode(argv[2]);
+  else if (argc == 4 && !strcmp(argv[1], "wms-list-input")) {
+    char *h=air_wms_list_input(atoi(argv[2]),atoi(argv[3]));
+    o=air_ok();air_text(o,"tlvs",h);g_free(h);
+  }
   else if (argc >= 4 && !strcmp(argv[1], "store")) {
     AirStore st = {0};
     if (!air_store_open(&st, argv[2]))

@@ -1,0 +1,576 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Dedicated Air 5 management. WDS remains owned by ckb01-session/CLI.
+ */
+#include "daemon.h"
+#include <glib-unix.h>
+#include <libubox/blobmsg_json.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static AirService *service;
+static json_object *read_json(const char *path) {
+  return json_object_from_file(path);
+}
+static gboolean is_ok(json_object *o) { return air_int(o, "ok") != 0; }
+void air_publish(AirService *s, const char *name, json_object *o) {
+  if (!s->bus)
+    return;
+  struct blob_buf b = {0};
+  blob_buf_init(&b, 0);
+  blobmsg_add_json_from_string(
+      &b, json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN));
+  ubus_send_event(s->bus, name, b.head);
+  blob_buf_free(&b);
+}
+static void job_save(AirJob *j) {
+  char *dir = g_build_filename(j->service->state_dir, "ckb01-jobs", NULL);
+  g_mkdir_with_parents(dir, 0700);
+  char *path = g_build_filename(dir, j->id, NULL);
+  g_file_set_contents(
+      path, json_object_to_json_string_ext(j->state, JSON_C_TO_STRING_PLAIN),
+      -1, NULL);
+  g_free(path);
+  g_free(dir);
+}
+gboolean air_job_running(AirJob *j) {
+  return j && (!strcmp(air_str(j->state, "state"), "running") ||
+               !strcmp(air_str(j->state, "state"), "queued"));
+}
+static void job_free(gpointer p) {
+  AirJob *j = p;
+  if (j->watch)
+    g_source_remove(j->watch);
+  if (j->kill_timer)
+    g_source_remove(j->kill_timer);
+  g_clear_object(&j->process);
+  json_object_put(j->state);
+  g_free(j->id);
+  g_free(j);
+}
+AirJob *air_job_new(AirService *s, const char *action) {
+  if (g_hash_table_size(s->jobs) >= 128) {
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, s->jobs);
+    while (g_hash_table_iter_next(&it, &k, &v))
+      if (!air_job_running(v) && v != s->cell_job && v != s->sms_job) {
+        g_hash_table_iter_remove(&it);
+        break;
+      }
+  }
+  AirJob *j = g_new0(AirJob, 1);
+  j->service = s;
+  j->id = g_uuid_string_random();
+  j->state = air_ok();
+  j->started = g_get_monotonic_time();
+  air_text(j->state, "id", j->id);
+  air_text(j->state, "action", action);
+  air_text(j->state, "state", "queued");
+  air_text(j->state, "phase", "queued");
+  air_num(j->state, "started_at", time(NULL));
+  g_hash_table_insert(s->jobs, g_strdup(j->id), j);
+  job_save(j);
+  return j;
+}
+void air_job_phase(AirJob *j, const char *phase) {
+  air_text(j->state, "state", "running");
+  air_text(j->state, "phase", phase);
+  job_save(j);
+  air_publish(j->service, "ckb01.job", j->state);
+}
+void air_job_finish(AirJob *j, json_object *o) {
+  air_text(j->state, "state",
+           j->cancelled ? "cancelled"
+           : is_ok(o)   ? "complete"
+                        : "failed");
+  air_text(j->state, "phase", air_str(j->state, "state"));
+  json_object_object_add(j->state, "result", o);
+  air_num(j->state, "finished_at", time(NULL));
+  if (j->watch) {
+    g_source_remove(j->watch);
+    j->watch = 0;
+  }
+  if (j->kill_timer) {
+    g_source_remove(j->kill_timer);
+    j->kill_timer = 0;
+  }
+  job_save(j);
+  air_publish(j->service, "ckb01.job", j->state);
+}
+static json_object *job_ack(AirJob *j) {
+  json_object *o = air_ok();
+  air_text(o, "id", j->id);
+  return o;
+}
+static json_object *caps(void) {
+  return json_tokener_parse(
+      "{\"lock\":{\"lte\":false,\"nsa\":false,\"nr_bands\":[41]},\"scan\":{"
+      "\"nr_bands\":[41]},\"sms\":{\"receive\":true,\"send\":true},\"antenna_"
+      "mapping\":\"unmeasured\"}");
+}
+static json_object *snapshot(AirService *s) {
+  json_object *o = json_tokener_parse(json_object_to_json_string(s->cache));
+  air_bool(o, "ok", TRUE);
+  air_num(o, "api_version", 1);
+  air_bool(o, "control_ready", s->control_ready);
+  air_text(o, "iccid", s->iccid);
+  json_object_object_add(o, "capabilities", caps());
+  json_object_object_add(o, "cell", json_object_get(s->cell));
+  char *p = g_build_filename(s->state_dir, "ckb01-cellular-session.json", NULL);
+  json_object *data = read_json(p);
+  g_free(p);
+  json_object_object_add(o, "data_session", data);
+  air_num(o, "server_time", time(NULL));
+  air_text(o, "data_owner", "ckb01-session");
+  return o;
+}
+static gboolean child_kill(gpointer data) {
+  AirJob *j = data;
+  j->kill_timer = 0;
+  if (air_job_running(j) && j->process) {
+    g_subprocess_force_exit(j->process);
+    air_bool(j->state, "forced_exit", TRUE);
+  }
+  return G_SOURCE_REMOVE;
+}
+static void child_term(AirJob *j) {
+  if (!j || !j->process || !air_job_running(j) || j->cancelled)
+    return;
+  j->cancelled = TRUE;
+  air_job_phase(j, "cancelling_and_restoring");
+  g_subprocess_send_signal(j->process, SIGTERM);
+  j->kill_timer = g_timeout_add_seconds(70, child_kill, j);
+}
+static void cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
+  AirJob *j = data;
+  char *out = NULL, *error = NULL;
+  GError *e = NULL;
+  gboolean read = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(obj), res,
+                                                       &out, &error, &e);
+  json_object *o =
+      read && out && strlen(out) < 1048576 ? json_tokener_parse(out) : NULL;
+  if (!o)
+    o = air_error("CELL_WORKER", e ? e->message
+                                 : error && *error
+                                     ? error
+                                     : "Cell worker returned no JSON");
+  if (!g_subprocess_get_successful(G_SUBPROCESS(obj)))
+    air_bool(o, "ok", FALSE);
+  if (air_int(o, "restoration_pending"))
+    air_text(j->state, "recovery", "needs_recovery");
+  air_job_finish(j, o);
+  g_clear_object(&j->process);
+  g_clear_error(&e);
+  g_free(out);
+  g_free(error);
+}
+static gboolean cell_watch(gpointer data) {
+  AirJob *j = data;
+  if (!air_job_running(j)) {
+    j->watch = 0;
+    return G_SOURCE_REMOVE;
+  }
+  json_object *p = read_json("/tmp/ckb01-cell-last.json");
+  if (p && air_int(p, "monotonic_ms") >= j->started / 1000) {
+    if (!j->cancelled && strlen(air_str(p, "phase")))
+      air_text(j->state, "phase", air_str(p, "phase"));
+    json_object_object_add(j->state, "progress", p);
+    job_save(j);
+    if (air_int(p, "restoration_pending")) {
+      char *dir = g_path_get_dirname(j->service->db_path),
+           *path = g_build_filename(dir, "cell-recovery.json", NULL);
+      g_file_set_contents(path, json_object_to_json_string(p), -1, NULL);
+      g_free(dir);
+      g_free(path);
+    }
+  } else if (p)
+    json_object_put(p);
+  if (g_get_monotonic_time() - j->started > 220 * G_USEC_PER_SEC)
+    child_term(j);
+  return G_SOURCE_CONTINUE;
+}
+static json_object *cell_start(AirService *s, json_object *args) {
+  const char *action = air_str(args, "action"), *rat = air_str(args, "rat");
+  if (strcmp(action, "scan") && strcmp(action, "lock") &&
+      strcmp(action, "clear"))
+    return air_error("INVALID_ACTION", "Unknown cell action");
+  unsigned band = air_int(args, "band");
+  if ((*rat && strcmp(rat, "nr")) || (band && band != 41))
+    return air_error("NOT_IMPLEMENTED",
+                     "Only measured n41 NR SA control is implemented");
+  if (air_job_running(s->cell_job))
+    return air_error("BUSY", "Cell operation is still running/restoring");
+  if (!s->control_ready)
+    return air_error("TRANSPORT_OFFLINE", "Control transport is not ready");
+  if (!strcmp(action, "lock") &&
+      (air_int(args, "pci") < 0 || air_int(args, "pci") > 1007 ||
+       air_int(args, "arfcn") < 499200 || air_int(args, "arfcn") > 537999 ||
+       !air_int(args, "scs")))
+    return air_error("INVALID_TARGET",
+                     "Valid n41 PCI/ARFCN and measured SCS required");
+  char pci[20], freq[20], scs[20];
+  g_snprintf(pci, sizeof(pci), "%lld", (long long)air_int(args, "pci"));
+  g_snprintf(freq, sizeof(freq), "%lld", (long long)air_int(args, "arfcn"));
+  g_snprintf(scs, sizeof(scs), "%lld", (long long)air_int(args, "scs"));
+  const char *argv[] = {s->cli_path, "cell", action, NULL,
+                        NULL,        NULL,   NULL,   NULL};
+  if (!strcmp(action, "lock")) {
+    argv[3] = pci;
+    argv[4] = freq;
+    argv[5] = scs;
+    argv[6] = "41";
+  }
+  AirJob *j = air_job_new(s, action);
+  s->cell_job = j;
+  GError *e = NULL;
+  j->process = g_subprocess_newv(
+      argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE,
+      &e);
+  if (!j->process) {
+    air_job_finish(j, air_error("CELL_WORKER", e->message));
+    g_clear_error(&e);
+    return job_ack(j);
+  }
+  air_job_phase(j, "starting");
+  j->watch = g_timeout_add_seconds(1, cell_watch, j);
+  g_subprocess_communicate_utf8_async(j->process, NULL, NULL, cell_done, j);
+  return job_ack(j);
+}
+static void poll_cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
+  AirService *s = data;
+  char *out = NULL, *err = NULL;
+  GError *e = NULL;
+  gboolean ok = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(obj), res,
+                                                     &out, &err, &e);
+  json_object *o =
+      ok && out && strlen(out) < 262144 ? json_tokener_parse(out) : NULL;
+  if (o) {
+    json_object_put(s->cell);
+    s->cell = o;
+    air_num(o, "observed_at", time(NULL));
+  }
+  s->cell_poll = FALSE;
+  g_object_unref(obj);
+  g_free(out);
+  g_free(err);
+  g_clear_error(&e);
+}
+static void poll_cell(AirService *s) {
+  if (!s->control_ready || s->cell_poll || air_job_running(s->cell_job))
+    return;
+  GSubprocess *p = g_subprocess_new(
+      G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE, NULL,
+      "/usr/libexec/timeout-coreutils", "-k", "2", "12", s->cli_path, "cell",
+      "status", NULL);
+  if (p) {
+    s->cell_poll = TRUE;
+    g_subprocess_communicate_utf8_async(p, NULL, NULL, poll_cell_done, s);
+  }
+}
+enum {
+  P_ACTION,
+  P_RAT,
+  P_BAND,
+  P_PCI,
+  P_ARFCN,
+  P_SCS,
+  P_ID,
+  P_ICCID,
+  P_SEARCH,
+  P_CONTACT,
+  P_OFFSET,
+  P_LIMIT,
+  P_RECIPIENT,
+  P_TEXT,
+  P_REQUEST,
+  P_READ,
+  P_REMOVE,
+  __P_MAX
+};
+static const struct blobmsg_policy policy[__P_MAX] = {
+    [P_ACTION] = {.name = "action", .type = BLOBMSG_TYPE_STRING},
+    [P_RAT] = {.name = "rat", .type = BLOBMSG_TYPE_STRING},
+    [P_BAND] = {.name = "band", .type = BLOBMSG_TYPE_INT32},
+    [P_PCI] = {.name = "pci", .type = BLOBMSG_TYPE_INT32},
+    [P_ARFCN] = {.name = "arfcn", .type = BLOBMSG_TYPE_INT32},
+    [P_SCS] = {.name = "scs", .type = BLOBMSG_TYPE_INT32},
+    [P_ID] = {.name = "id", .type = BLOBMSG_TYPE_STRING},
+    [P_ICCID] = {.name = "iccid", .type = BLOBMSG_TYPE_STRING},
+    [P_SEARCH] = {.name = "search", .type = BLOBMSG_TYPE_STRING},
+    [P_CONTACT] = {.name = "contact", .type = BLOBMSG_TYPE_STRING},
+    [P_OFFSET] = {.name = "offset", .type = BLOBMSG_TYPE_INT32},
+    [P_LIMIT] = {.name = "limit", .type = BLOBMSG_TYPE_INT32},
+    [P_RECIPIENT] = {.name = "recipient", .type = BLOBMSG_TYPE_STRING},
+    [P_TEXT] = {.name = "text", .type = BLOBMSG_TYPE_STRING},
+    [P_REQUEST] = {.name = "request_id", .type = BLOBMSG_TYPE_STRING},
+    [P_READ] = {.name = "read", .type = BLOBMSG_TYPE_BOOL},
+    [P_REMOVE] = {.name = "remove_sources", .type = BLOBMSG_TYPE_BOOL}};
+static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
+                    struct ubus_request_data *req, const char *method,
+                    struct blob_attr *msg) {
+  AirService *s = service;
+  json_object *o = NULL;
+  char *raw = msg ? blobmsg_format_json(msg, TRUE) : NULL;
+  json_object *a = raw ? json_tokener_parse(raw) : NULL;
+  free(raw);
+  if (!a)
+    a = json_object_new_object();
+  const char *iccid = air_str(a, "iccid");
+  if (!*iccid)
+    iccid = s->iccid;
+  if (!strcmp(obj->name, "ckb01.modem"))
+    o = !strcmp(method, "capabilities") ? caps() : snapshot(s);
+  else if (!strcmp(obj->name, "ckb01.cell")) {
+    if (!strcmp(method, "status"))
+      o = json_object_get(s->cell);
+    else if (!strcmp(method, "job"))
+      o = s->cell_job ? json_object_get(s->cell_job->state)
+                      : json_tokener_parse("{\"state\":\"idle\"}");
+    else
+      o = cell_start(s, a);
+  } else if (!strcmp(obj->name, "ckb01.job")) {
+    AirJob *j = g_hash_table_lookup(s->jobs, air_str(a, "id"));
+    if (!j)
+      o = air_error("NOT_FOUND", "No such job");
+    else if (!strcmp(method, "cancel")) {
+      if (j == s->cell_job && j->process) {
+        child_term(j);
+        o = job_ack(j);
+      } else if (air_job_running(j))
+        o = air_error("NOT_CANCELLABLE",
+                      "SMS transaction cannot be cancelled after transmission; "
+                      "inspect its result");
+      else
+        o = json_object_get(j->state);
+    } else
+      o = json_object_get(j->state);
+  } else if (!strcmp(obj->name, "ckb01.sms")) {
+    const char *id = air_str(a, "id");
+    char *end = NULL;
+    int64_t mid = *id ? g_ascii_strtoll(id, &end, 10) : 0;
+    if (!strcmp(method, "list"))
+      o = air_store_list(&s->store, iccid, air_str(a, "search"),
+                         air_str(a, "contact"), air_int(a, "offset"),
+                         air_int(a, "limit"));
+    else if (!strcmp(method, "status")) {
+      o = air_store_stats(&s->store, "");
+      air_text(o, "iccid", s->iccid);
+      air_bool(o, "control_ready", s->control_ready);
+      json_object_object_add(o, "transport", json_object_get(s->sms_status));
+      air_bool(o, "busy", s->wms_busy);
+    } else if (!strcmp(method, "mark_read"))
+      o = mid > 0 && end && !*end
+              ? air_store_mark(&s->store, iccid, mid, air_int(a, "read"))
+              : air_error("INVALID_SMS", "Message ID required");
+    else if (!strcmp(method, "delete") && !air_int(a, "remove_sources"))
+      o = mid > 0 && end && !*end
+              ? air_store_delete(&s->store, iccid, mid)
+              : air_error("INVALID_SMS", "Message ID required");
+    else if (!s->control_ready || !s->clients[2])
+      o = air_error("TRANSPORT_OFFLINE", "WMS transport not ready");
+    else if (!*s->iccid || strcmp(iccid, s->iccid))
+      o = air_error("SIM_CHANGED",
+                    "Select the currently inserted SIM for module operations");
+    else if (s->wms_busy)
+      o = air_error("BUSY", "An SMS operation is already running");
+    else if (!strcmp(method, "sync")) {
+      AirJob *j = air_job_new(s, "sms-sync");
+      s->sms_job = j;
+      air_sms_sync(s, j);
+      o = job_ack(j);
+    } else if (!strcmp(method, "send")) {
+      json_object *reserved =
+          air_store_reserve(&s->store, iccid, air_str(a, "request_id"),
+                            air_str(a, "recipient"), air_str(a, "text"));
+      if (!is_ok(reserved) || !air_int(reserved, "new"))
+        o = reserved;
+      else {
+        AirJob *j = air_job_new(s, "sms-send");
+        s->sms_job = j;
+        air_num(j->state, "message_id", air_int(reserved, "id"));
+        air_sms_send(s, j, air_str(a, "recipient"), air_str(a, "text"),
+                     air_int(reserved, "id"));
+        json_object_put(reserved);
+        o = job_ack(j);
+      }
+    } else if (!strcmp(method, "delete") && mid > 0 && end && !*end) {
+      AirJob *j = air_job_new(s, "sms-delete-source");
+      s->sms_job = j;
+      air_sms_remove(s, j, iccid, mid);
+      o = job_ack(j);
+    } else
+      o = air_error("INVALID_SMS", "Unknown SMS operation or message ID");
+  }
+  if (!o)
+    o = air_error("INVALID_REQUEST", "Unknown request");
+  struct blob_buf b = {0};
+  blob_buf_init(&b, 0);
+  blobmsg_add_json_from_string(
+      &b, json_object_to_json_string_ext(o, JSON_C_TO_STRING_PLAIN));
+  ubus_send_reply(bus, req, b.head);
+  blob_buf_free(&b);
+  json_object_put(o);
+  json_object_put(a);
+  return 0;
+}
+#define METHOD(n) UBUS_METHOD(n, dispatch, policy)
+static const struct ubus_method modem_methods[] = {
+    METHOD("status"), METHOD("metrics"), METHOD("capabilities")};
+static const struct ubus_method cell_methods[] = {
+    METHOD("status"), METHOD("job"), METHOD("start")};
+static const struct ubus_method sms_methods[] = {
+    METHOD("status"), METHOD("list"),      METHOD("sync"),
+    METHOD("send"),   METHOD("mark_read"), METHOD("delete")};
+static const struct ubus_method job_methods[] = {METHOD("get"),
+                                                 METHOD("cancel")};
+static struct ubus_object_type types[] = {
+    UBUS_OBJECT_TYPE("ckb01.modem", modem_methods),
+    UBUS_OBJECT_TYPE("ckb01.cell", cell_methods),
+    UBUS_OBJECT_TYPE("ckb01.sms", sms_methods),
+    UBUS_OBJECT_TYPE("ckb01.job", job_methods)};
+static struct ubus_object objects[] = {
+    {.name = "ckb01.modem",
+     .type = &types[0],
+     .methods = modem_methods,
+     .n_methods = G_N_ELEMENTS(modem_methods)},
+    {.name = "ckb01.cell",
+     .type = &types[1],
+     .methods = cell_methods,
+     .n_methods = G_N_ELEMENTS(cell_methods)},
+    {.name = "ckb01.sms",
+     .type = &types[2],
+     .methods = sms_methods,
+     .n_methods = G_N_ELEMENTS(sms_methods)},
+    {.name = "ckb01.job",
+     .type = &types[3],
+     .methods = job_methods,
+     .n_methods = G_N_ELEMENTS(job_methods)}};
+static void bus_lost(struct ubus_context *c) {
+  (void)c;
+  service->bus_lost = TRUE;
+}
+static gboolean bus_event(gint fd, GIOCondition cond, gpointer data) {
+  (void)fd;
+  AirService *s = data;
+  if (cond & (G_IO_HUP | G_IO_ERR)) {
+    s->bus_lost = TRUE;
+    return G_SOURCE_REMOVE;
+  }
+  ubus_handle_event(s->bus);
+  return !s->bus_lost;
+}
+static void bus_connect(AirService *s) {
+  if (s->bus && !s->bus_lost)
+    return;
+  if (s->bus) {
+    ubus_free(s->bus);
+    s->bus = NULL;
+    s->bus_watch = 0;
+  }
+  s->bus = ubus_connect(s->ubus_path);
+  if (!s->bus)
+    return;
+  s->bus->connection_lost = bus_lost;
+  s->bus_lost = FALSE;
+  for (unsigned i = 0; i < G_N_ELEMENTS(objects); i++) {
+    objects[i].id = 0;
+    types[i].id = 0;
+    int rc = ubus_add_object(s->bus, &objects[i]);
+    if (rc)
+      g_printerr("publish %s: %s\n", objects[i].name, ubus_strerror(rc));
+  }
+  s->bus_watch = g_unix_fd_add(s->bus->sock.fd, G_IO_IN | G_IO_HUP | G_IO_ERR,
+                               bus_event, s);
+}
+static gboolean tick(gpointer data) {
+  AirService *s = data;
+  bus_connect(s);
+  if (s->stopping) {
+    if (!air_job_running(s->cell_job) && !s->qpending)
+      g_main_loop_quit(s->loop);
+    return G_SOURCE_CONTINUE;
+  }
+  air_qmi_tick(s);
+  if (s->cycle % 3 == 0)
+    poll_cell(s);
+  s->cycle++;
+  return G_SOURCE_CONTINUE;
+}
+static gboolean stop_drain(gpointer data) {
+  AirService *s = data;
+  if (!air_job_running(s->cell_job) && !s->qpending && !s->opening) {
+    air_qmi_shutdown(s);
+    g_main_loop_quit(s->loop);
+    return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+static gboolean stop_service(gpointer data) {
+  AirService *s = data;
+  if (!s->stopping) {
+    s->stopping = TRUE;
+    child_term(s->cell_job);
+    air_qmi_shutdown(s);
+    if (stop_drain(s) == G_SOURCE_CONTINUE)
+      g_timeout_add(100, stop_drain, s);
+  }
+  return G_SOURCE_CONTINUE;
+}
+int main(int argc, char **argv) {
+  umask(0077);
+  AirService s = {0};
+  service = &s;
+  s.db_path = g_strdup("/etc/ckb01-modem/sms.db");
+  s.cli_path = g_strdup("/usr/sbin/ckb01-modem");
+  s.state_dir = g_strdup("/tmp");
+  GOptionEntry options[] = {
+      {"db", 0, 0, G_OPTION_ARG_FILENAME, &s.db_path,
+       "Persistent SQLite database", NULL},
+      {"ubus", 0, 0, G_OPTION_ARG_FILENAME, &s.ubus_path, "ubus socket", NULL},
+      {"state-dir", 0, 0, G_OPTION_ARG_FILENAME, &s.state_dir,
+       "Runtime state directory", NULL},
+      {"cli", 0, 0, G_OPTION_ARG_FILENAME, &s.cli_path, "Existing cell CLI",
+       NULL},
+      {NULL}};
+  GOptionContext *opts =
+      g_option_context_new("- Air 5 dedicated management (no WDS ownership)");
+  g_option_context_add_main_entries(opts, options, NULL);
+  GError *e = NULL;
+  if (!g_option_context_parse(opts, &argc, &argv, &e)) {
+    g_printerr("%s\n", e->message);
+    return 2;
+  }
+  char *dir = g_path_get_dirname(s.db_path);
+  g_mkdir_with_parents(dir, 0700);
+  g_free(dir);
+  if (!air_store_open(&s.store, s.db_path)) {
+    g_printerr("SMS database: %s\n",
+               s.store.db ? sqlite3_errmsg(s.store.db) : "open failed");
+    return 1;
+  }
+  /* A crash after a submit is ambiguous. Never turn queued sends into retries.
+   */
+  sqlite3_exec(s.store.db,
+               "UPDATE messages SET state='unknown',error='Management service "
+               "restarted; delivery outcome unknown' WHERE direction='sent' "
+               "AND state IN ('queued','sending')",
+               NULL, NULL, NULL);
+  s.cache = air_ok();
+  s.cell = air_error("TRANSPORT_OFFLINE", "Waiting for control transport");
+  s.sms_status = air_error("TRANSPORT_OFFLINE", "Waiting for WMS");
+  s.jobs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, job_free);
+  s.cancel = g_cancellable_new();
+  s.loop = g_main_loop_new(NULL, FALSE);
+  bus_connect(&s);
+  g_unix_signal_add(SIGTERM, stop_service, &s);
+  g_unix_signal_add(SIGINT, stop_service, &s);
+  g_timeout_add_seconds(5, tick, &s);
+  tick(&s);
+  g_main_loop_run(s.loop);
+  if (s.bus)
+    ubus_free(s.bus);
+  air_store_close(&s.store);
+  return 0;
+}
