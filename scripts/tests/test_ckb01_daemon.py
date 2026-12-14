@@ -112,6 +112,10 @@ class DaemonContracts(unittest.TestCase):
         jid='fce1dbdf-25ea-4d71-b78e-ed78e5aa5abe'
         (jobs/jid).write_text(json.dumps({'id':jid,'action':'scan','state':'running','started_at':10,
            'host_boot_id':pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()}))
+        scanid='e62181b7-cb8c-4248-a6fd-e86bc1660048'
+        (jobs/scanid).write_text(json.dumps({'id':scanid,'action':'scan','state':'complete','started_at':5,
+           'host_boot_id':pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+           'result':{'ok':True,'cells':[{'pci':0,'arfcn':504990}]}}))
         self.proc=subprocess.Popen([str(self.bin),'--ubus',self.sock,'--db',str(self.path/'sms.db'),
                                     '--state-dir',str(self.path),'--cli','/not/a/real/modem'],env=self.env,
                                    stdout=self.log,stderr=self.log)
@@ -125,6 +129,7 @@ class DaemonContracts(unittest.TestCase):
         self.assertEqual(r.get('state'),'failed',r)
         self.assertEqual(r['result']['code'],'SERVICE_RESTARTED')
         self.assertEqual(self.call('ckb01.cell','job')['id'],jid)
+        self.assertEqual(self.call('ckb01.cell','status')['last_scan']['id'],scanid)
 
     def test_idle_service_stops_without_waiting_for_poll_interval(self):
         self.proc.terminate()

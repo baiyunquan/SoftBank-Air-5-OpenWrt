@@ -15,12 +15,31 @@ return view.extend({
  render: function(data) {
   if (typeof widgets !== 'undefined') widgets.styles();
   this.readonly = !L.hasViewPermission();
-  var current = data[0], currentJob = data[1], previous = '', busy = false;
+  var current = data[0], currentJob = data[1], cachedScan = null, busy = false;
   var summary = E('div'), taskNote = E('p', { role: 'status' }), result = E('pre', { style: 'white-space:pre-wrap;max-height:25em;overflow:auto' });
   var pci = E('input', { type: 'number', min: 0, max: 1007, placeholder: 'PCI 0–1007' });
   var arfcn = E('input', { type: 'number', min: 1, max: 3279165, placeholder: '32 位 NR-ARFCN' });
   var scs = E('select', {}, [ E('option', { value: '' }, '请选择实测 SCS'), E('option', { value: 15 }, '15 kHz'), E('option', { value: 30 }, '30 kHz'), E('option', { value: 60 }, '60 kHz') ]);
   var cells = E('table', { 'class': 'table' }), buttons = [];
+  var scanNote = E('p'), selected = E('p', {id:'air5-cell-selection','aria-live':'polite'});
+  var filter = E('input', {type:'search',placeholder:'筛选 PCI / ARFCN / PLMN / NCI',input:function(){renderCells();}});
+  var sorter = E('select', {change:function(){renderCells();}}, [E('option',{value:'rsrp'},'按信号强度'),E('option',{value:'arfcn'},'按 ARFCN'),E('option',{value:'pci'},'按 PCI')]);
+  function renderCells() {
+   var c = current.serving || {}, t = (current.lock || {}).target || {}, raw = ((cachedScan || {}).result || {}).cells || [];
+   var query = String(filter.value || '').trim().toLowerCase();
+   var list = raw.filter(function(cell){return [cell.pci,cell.arfcn,(cell.plmns||[]).join(' '),(cell.ncis||[]).join(' ')].join(' ').toLowerCase().indexOf(query)!==-1;});
+   list.sort(function(a,b){if(sorter.value==='pci'||sorter.value==='arfcn')return a[sorter.value]-b[sorter.value];return (b.rsrp==null?-Infinity:b.rsrp)-(a.rsrp==null?-Infinity:a.rsrp)||a.arfcn-b.arfcn||a.pci-b.pci;});
+   scanNote.textContent = cachedScan ? '最近扫描：'+raw.length+' 个小区，显示 '+list.length+' 个；'+(cachedScan.finished_at?new Date(cachedScan.finished_at*1000).toLocaleString():'已保留结果')+'。扫描结果不代表当前驻留，也不会自动锁定。' : '尚无扫描记录。扫描会短暂解除活动锁，再恢复并核对原配置。';
+   cells.replaceChildren(E('tr',{'class':'tr table-titles'},['状态','ARFCN','PCI','频段','PLMN','NCI','RSRP (dBm)','SCS / 来源','操作'].map(function(h){return E('th',{'class':'th'},h);})));
+   list.forEach(function(cell){
+    var observed = c.ok && cell.arfcn===c.arfcn && cell.pci===c.pci && (cell.ncis||[]).indexOf(c.nci)!==-1;
+    var locked = (current.lock||{}).lock_state==='cell' && cell.arfcn===t.arfcn && cell.pci===t.pci;
+    var measured = observed ? c.scs_khz : cell.scs_khz;
+    var choose = E('button',{'class':'btn cbi-button',click:function(){pci.value=cell.pci;arfcn.value=cell.arfcn;scs.value=measured||'';selected.textContent='已选择 PCI '+cell.pci+' / ARFCN '+cell.arfcn+(measured?' / SCS '+measured+' kHz':'；SCS 未报告，请手动确认后锁定。');}},'选择');
+    var fields=[[observed?'当前驻留':'',locked?'锁定目标':''].filter(Boolean).join(' / '),cell.arfcn,cell.pci,cell.band?'n'+cell.band:'未知',(cell.plmns||[]).join(', '),(cell.ncis||[]).join(', '),cell.rsrp==null?'未报告':cell.rsrp,measured?measured+' kHz / '+(observed?'服务小区实测':'扫描报告'):'未报告 / 待确认',choose];
+    cells.appendChild(E('tr',{'class':'tr'+(observed?' air5-serving':'')},fields.map(function(v){return E('td',{'class':'td'},typeof v==='object'?[v]:String(v));})));
+   });
+  }
   function show(s, j) {
    current = s; currentJob = j;
    var c = s.serving || {}, l = s.lock || {};
@@ -40,16 +59,9 @@ return view.extend({
    cancelButton.disabled = !busy || this.readonly;
    recoveryButton.disabled = busy || this.readonly || !(s.recovery || {}).pending;
    result.textContent = JSON.stringify(j, null, 2);
-   if (j.id !== previous && !busy && j.action === 'scan' && Array.isArray((j.result || {}).cells)) {
-    previous = j.id;
-    cells.replaceChildren(E('tr', { 'class': 'tr table-titles' }, ['ARFCN','PCI','频段','PLMN','NCI','RSRP','SCS','操作'].map(function(t) { return E('th', {'class':'th'}, t); })));
-    (j.result.cells || []).forEach(function(cell) {
-     var observed = c.ok && cell.arfcn === c.arfcn && cell.pci === c.pci && (cell.ncis || []).indexOf(c.nci) !== -1;
-     var measuredScs = observed ? c.scs_khz : cell.scs_khz;
-     var choose = E('button', { 'class': 'btn cbi-button', click: function() { pci.value = cell.pci; arfcn.value = cell.arfcn; scs.value = measuredScs || ''; } }, '选择');
-     cells.appendChild(E('tr', { 'class': 'tr' }, [cell.arfcn,cell.pci,cell.band ? 'n'+cell.band : '未知',(cell.plmns || []).join(', '),(cell.ncis || []).join(', '),cell.rsrp == null ? '未报告' : cell.rsrp,measuredScs ? measuredScs+' kHz' : '未知',choose].map(function(v) { return E('td', {'class':'td'}, typeof v === 'object' ? [v] : String(v)); })));
-    });
-   }
+   if (s.last_scan && Array.isArray((s.last_scan.result || {}).cells)) cachedScan = s.last_scan;
+   if (!busy && j.action==='scan' && Array.isArray((j.result||{}).cells)) cachedScan=j;
+   renderCells();
   }
   var self = this;
   function submit(action) {
@@ -73,13 +85,13 @@ return view.extend({
   var cancelButton = E('button', { 'class': 'btn', disabled: true, click: function() { return cancel(currentJob.id).catch(function(e) { ui.addNotification(null,E('p',{},e.message)); }); } }, '取消扫描并恢复');
   var placeholders = E('div', { 'class': 'air5-toolbar' }, ['LTE 小区锁定（待实现）','NR NSA 锁定（待实现）','其他 NR 频段（待实现）'].map(function(t) { return E('button', { 'class':'btn',disabled:true },t); }));
   var node = E('div', {}, [E('h2', {}, 'CKB01 小区扫描与锁定'), E('p', {}, '本版已实测 n41 / NR SA。按 PCI + ARFCN 锁定，NCI 用于核验身份；同一 PCI 可能复用。未报告的邻区 SCS 保持未知，不自动套用服务小区数值。'), summary,
-   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '目标（n41）'), pci, ' ', arfcn, ' ', scs, E('p', {}, '锁定后会读回配置，并连续核对实际驻留；失败时尝试回滚。目标不会在重启时自动重施加。'), E('div', {}, buttons.concat([cancelButton,recoveryButton]))]), placeholders,
+   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '目标（n41）'), pci, ' ', arfcn, ' ', scs, E('p', {}, '锁定后会读回配置，并连续核对实际驻留；失败时尝试回滚。目标不会在重启时自动重施加。'), selected, E('div', {}, buttons.concat([cancelButton,recoveryButton]))]), placeholders,
    E('p', {}, '扫描会暂时解除活动的小区锁，完成或失败后自动恢复原配置并核对驻留；期间蜂窝连接可能短暂波动。'),
    taskNote,
-   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '真实 NR PCI 扫描结果'), cells]),
+   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '真实 NR PCI 扫描结果'), E('div',{'class':'air5-toolbar'},[filter,sorter]), scanNote, cells]),
    E('details', {}, [E('summary', {}, '任务结果与原始 QMI 证据'), result])]);
   show.call(this, data[0], data[1]);
-  poll.add(function() { return Promise.all([status(), job()]).then(function(d) { show.call(self, d[0], d[1]); }); }, 5);
+  poll.add(function() { return Promise.all([status(), job()]).then(function(d) { show.call(self, d[0], d[1]); }).catch(function(e){taskNote.textContent='状态刷新失败：'+e.message;}); }, 5);
   return node;
  },
  handleSaveApply: null, handleSave: null, handleReset: null

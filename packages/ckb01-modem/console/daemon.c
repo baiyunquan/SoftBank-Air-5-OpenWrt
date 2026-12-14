@@ -126,6 +126,17 @@ static void jobs_load(AirService *s) {
   }
   g_dir_close(dir);g_free(path);g_free(boot);
 }
+static json_object *last_scan(AirService *s) {
+  AirJob *latest=NULL;GHashTableIter it;gpointer value;
+  g_hash_table_iter_init(&it,s->jobs);
+  while(g_hash_table_iter_next(&it,NULL,&value)) {
+    AirJob *j=value;json_object *r=NULL,*cells=NULL;
+    if(strcmp(air_str(j->state,"action"),"scan")||air_job_running(j))continue;
+    if(!json_object_object_get_ex(j->state,"result",&r)||!json_object_object_get_ex(r,"cells",&cells)||!json_object_is_type(cells,json_type_array))continue;
+    if(!latest||air_int(j->state,"started_at")>air_int(latest->state,"started_at"))latest=j;
+  }
+  return latest?json_object_get(latest->state):NULL;
+}
 static json_object *job_ack(AirJob *j) {
   json_object *o = air_ok();
   air_text(o, "id", j->id);
@@ -368,6 +379,7 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
     if (!strcmp(method, "status")) {
       o = json_tokener_parse(json_object_to_json_string(s->cell));
       json_object_object_add(o,"recovery",recovery_status(s));
+      json_object_object_add(o,"last_scan",last_scan(s));
     }
     else if (!strcmp(method, "job"))
       o = s->cell_job ? json_object_get(s->cell_job->state)
