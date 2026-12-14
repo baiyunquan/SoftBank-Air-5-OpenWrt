@@ -289,28 +289,26 @@ static char *boot_id(void) {
     return g_strdup("unknown");
   return g_strstrip(s);
 }
-static void journal(json_object *o) {
-  char *id = boot_id();
-  text(o, "host_boot_id", id);
-  g_free(id);
-  num(o, "monotonic_ms", g_get_monotonic_time() / 1000);
-  int fd = open(JOURNAL ".next", O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd < 0)
-    return;
-  const char *s = json_object_to_json_string_ext(o, JSON_C_TO_STRING_PRETTY);
-  size_t n = strlen(s), off = 0;
-  while (off < n) {
-    ssize_t k = write(fd, s + off, n - off);
-    if (k <= 0) {
-      close(fd);
-      unlink(JOURNAL ".next");
-      return;
-    }
-    off += k;
-  }
-  fsync(fd);
-  close(fd);
-  rename(JOURNAL ".next", JOURNAL);
+static bool write_journal(const char *path, json_object *o) {
+  char *next=g_strconcat(path,".next",NULL);
+  int fd=open(next,O_WRONLY|O_CREAT|O_TRUNC,0600);
+  if(fd<0){g_free(next);return false;}
+  const char *raw=json_object_to_json_string_ext(o,JSON_C_TO_STRING_PRETTY);
+  size_t n=strlen(raw),off=0;
+  while(off<n){ssize_t k=write(fd,raw+off,n-off);if(k<=0)break;off+=k;}
+  bool ok=off==n&&fsync(fd)==0;close(fd);
+  if(ok)ok=rename(next,path)==0;
+  if(!ok)unlink(next);
+  if(ok){char *dir=g_path_get_dirname(path);fd=open(dir,O_DIRECTORY|O_RDONLY);if(fd>=0){fsync(fd);close(fd);}g_free(dir);}
+  g_free(next);return ok;
+}
+static bool journal(json_object *o) {
+  char *id=boot_id();text(o,"host_boot_id",id);g_free(id);
+  num(o,"monotonic_ms",g_get_monotonic_time()/1000);
+  bool ok=write_journal(JOURNAL,o);
+  const char *durable=getenv("CKB01_CELL_RECOVERY_FILE");
+  if(durable&&*durable)ok=write_journal(durable,o)&&ok;
+  return ok;
 }
 static json_object *set(Modem *m, unsigned type, const guint8 *b) {
   QmiMessage *q = request(m, 3, 0x10e, NULL);
@@ -390,7 +388,12 @@ static json_object *scan_preserving_lock(Modem *m) {
   json_object_object_add(progress, "before", json_object_get(before));
   json_object_object_add(progress, "serving_before", json_object_get(s));
   text(progress, "phase", active ? "temporarily_unlocking" : "scanning");
-  journal(progress); /* Save the exact original lock before changing it. */
+  /* A durable journal is required when the management service requests it. */
+  if(!journal(progress)) {
+    if(saved)g_byte_array_unref(saved);
+    json_object_put(before);json_object_put(s);json_object_put(progress);
+    return failure("cannot save original lock before scanning; no RF change made");
+  }
   if ((!good(before) && !empty_error(before)) ||
       (good(before) && !active && jint(before, "config_type") != 2)) {
     out = failure("cannot preserve unknown/frequency lock; scan not started");
@@ -449,7 +452,28 @@ static bool number(const char *s, unsigned *n) {
   *n = v;
   return true;
 }
+static json_object *recover(Modem *m, const char *path) {
+  json_object *o=json_object_from_file(path), *base=o, *before=NULL, *serv=NULL;
+  char *id=boot_id();bool same=o&&strcmp(id,"unknown")&& !strcmp(id,jstr(o,"host_boot_id"));g_free(id);
+  if(!o||!same||!jint(o,"restoration_pending")) {if(o)json_object_put(o);return failure("no pending recovery for this boot; locks are never replayed across reboot");}
+  json_object_object_get_ex(o,"baseline",&base);if(!base)base=o;
+  json_object_object_get_ex(base,"before",&before);json_object_object_get_ex(base,"serving_before",&serv);
+  GByteArray *raw=field(before,"11");json_object *decoded=raw?identity_decode(raw->data,raw->len):NULL,*bands=NULL;
+  bool valid=good(before)&&jint(before,"config_type")==0&&raw&&raw->len==74&&good(decoded)&&
+    json_object_object_get_ex(decoded,"bands",&bands)&&json_object_array_length(bands)==1&&json_object_get_int(json_object_array_get_idx(bands,0))==41;
+  if(decoded)json_object_put(decoded);
+  json_object *r=valid?restore_scan_lock(m,raw->data,serv):failure("saved recovery is not a validated n41 single-cell identity");
+  if(raw)g_byte_array_unref(raw);
+  flag(r,"restoration_pending",!good(r));text(r,"operation","recover");
+  if(!good(r))json_object_object_add(r,"baseline",json_object_get(base));
+  journal(r);json_object_put(o);return r;
+}
 json_object *cell_control(Modem *m, int argc, char **argv) {
+  if(argc==2&&!strcmp(argv[0],"recover")) {
+    int fd=modem_radio_lock(CKB01_CELL_LOCK,0);
+    if(fd<0)return failure("radio operation already running");
+    json_object *r=recover(m,argv[1]);close(fd);return r;
+  }
   if (argc == 1 && !strcmp(argv[0], "status")) {
     json_object *o = json_object_new_object();
     flag(o, "ok", true);

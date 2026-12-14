@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 static const char *scenario;
 static unsigned sets, clears;
 static guint8 identity[74];
@@ -48,9 +49,23 @@ int main(int argc,char **argv) {
  assert(argc==2);scenario=argv[1];Modem m={0};m.cancel=g_cancellable_new();
  bool scan=!strncmp(scenario,"scan-",5);
  if(scan && strcmp(scenario,"scan-unlocked")){active=true;assert(cell_identity(identity,447,533070,30,41));}
+ bool recovery=!strncmp(scenario,"recover-",8);
+ char *recovery_path=g_strdup_printf("%s/recovery.json",g_get_tmp_dir());
+ if(recovery){
+  json_object *saved=json_object_new_object(),*before=response(true),*serving=json_object_new_object();
+  assert(cell_identity(identity,447,533070,30,41));char *hex=hex_encode(identity,74);field(before,"11",hex);g_free(hex);
+  json_object_object_add(before,"config_type",json_object_new_int(0));
+  char *bid=NULL;g_file_get_contents("/proc/sys/kernel/random/boot_id",&bid,NULL,NULL);
+  json_object_object_add(saved,"host_boot_id",json_object_new_string(!strcmp(scenario,"recover-stale")?"other-boot":g_strstrip(bid)));g_free(bid);
+  json_object_object_add(saved,"restoration_pending",json_object_new_boolean(true));
+  json_object_object_add(saved,"before",before);json_object_object_add(saved,"serving_before",serving);
+  json_object_to_file(recovery_path,saved);json_object_put(saved);
+ }
+ char *recover_args[]={"recover",recovery_path};
  char *lock[]={"lock","447","533070","30","41"};char *clear[]={"clear"};
- char *scan_args[]={"scan"};bool c=!strncmp(scenario,"clear",5);json_object *r=cell_control(&m,(c||scan)?1:5,scan?scan_args:c?clear:lock);
+ char *scan_args[]={"scan"};bool c=!strncmp(scenario,"clear",5);json_object *r=cell_control(&m,recovery?2:(c||scan)?1:5,recovery?recover_args:scan?scan_args:c?clear:lock);
  json_object_object_add(r,"test_sets",json_object_new_int(sets));json_object_object_add(r,"test_clears",json_object_new_int(clears));puts(json_object_to_json_string(r));
  g_queue_clear_full(&m.indications,(GDestroyNotify)qmi_message_unref);
+ if(recovery){unlink(recovery_path);}g_free(recovery_path);
  json_object_put(r);g_object_unref(m.cancel);return 0;
 }

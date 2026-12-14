@@ -83,6 +83,14 @@ class ConsoleContracts(unittest.TestCase):
         self.assertFalse(self.run_cli('encode', '12;reboot', 'hello', 1)['ok'])
         self.assertFalse(self.run_cli('encode', '10086', '', 1)['ok'])
 
+    def test_online_sqlite_backup_contains_committed_wal_records(self):
+        self.ingest()
+        target=str(pathlib.Path(self.dbdir.name)/'snapshot.db')
+        self.assertTrue(self.store('backup',target)['ok'])
+        r=self.run_cli('store',target,'list','SIM-A','','')
+        self.assertEqual(r['total'],1)
+        self.assertEqual(r['messages'][0]['text'],'你好')
+
     def test_ingest_is_durable_and_deduplicated(self):
         first = self.ingest()
         self.assertTrue(first['ok'])

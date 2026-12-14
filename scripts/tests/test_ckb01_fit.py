@@ -63,7 +63,7 @@ class Ckb01FitTests(unittest.TestCase):
     def make_fit(self, *, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
-                 wrong_status_led=False, acceleration=False, missing_nss=False, bad_nss_memory=False):
+                 wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -82,19 +82,28 @@ class Ckb01FitTests(unittest.TestCase):
                            "etc/uci-defaults/98-ckb01-heartbeat",
                            "usr/share/ckb01-modem/mbn-sha256.json",
                            "usr/share/ckb01-modem/endpoint-evidence.json",
-                           "usr/libexec/rpcd/ckb01.cell", "usr/libexec/ckb01-cell-job",
-                           "usr/share/rpcd/acl.d/luci-app-ckb01-cell.json",
                            "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
                            "www/luci-static/resources/view/ckb01/cell.js"]
             modem_paths += [f"usr/lib/{lib}.so.1" for lib in ("libqmi-glib", "libqrtr-glib", "libjson-c", "libglib-2.0", "libgio-2.0", "libgobject-2.0")]
             modem_paths += [f"lib/modules/6.18/{module}.ko" for module in ("mhi_net", "qrtr-mhi", "qrtr", "rmnet")]
+            modem_paths += ['usr/sbin/ckb01-modemd','etc/init.d/ckb01-console','etc/rc.d/S99ckb01-console',
+                            'etc/config/ckb01-console','usr/sbin/ckb01-sms-backup','lib/upgrade/keep.d/ckb01-console',
+                            'usr/share/rpcd/acl.d/luci-app-ckb01-modem.json',
+                            *['www/luci-static/resources/ckb01/'+x for x in ('api.js','widgets.js','console.css')],
+                            *['www/luci-static/resources/view/ckb01/'+x+'.js' for x in ('overview','signal','sms')]]
+            modem_paths += [f'usr/lib/{x}.so.1' for x in ('libsqlite3','libubus','libubox','libblobmsg_json')]
+            if missing_console:modem_paths.remove('usr/sbin/ckb01-modemd')
             paths += modem_paths
             contents.update({name: b"test modem payload" for name in modem_paths})
             modem_files = PACKAGER.parents[1] / 'packages/ckb01-modem/files'
             for installed, source in [('usr/sbin/ckb01-modem-wait','ckb01-modem-wait'),
                                       ('usr/sbin/ckb01-mhi-debug','ckb01-mhi-debug'),
                                       ('lib/netifd/proto/ckb01_qmi.sh','ckb01_qmi.sh'),
-                                      ('usr/share/ckb01-modem/endpoint-evidence.json','endpoint-evidence.json')]:
+                                      ('usr/share/ckb01-modem/endpoint-evidence.json','endpoint-evidence.json'),
+                                      ('etc/init.d/ckb01-console','ckb01-console-init'),
+                                      ('etc/config/ckb01-console','ckb01-console.config'),
+                                      ('usr/sbin/ckb01-sms-backup','ckb01-sms-backup'),
+                                      ('lib/upgrade/keep.d/ckb01-console','ckb01-console.keep')]:
                 contents[installed] = (modem_files/source).read_bytes()
             if stale_bootstrap:
                 contents['usr/sbin/ckb01-modem-wait'] = b'#!/bin/sh\nifup cellular\n'
@@ -252,6 +261,12 @@ class Ckb01FitTests(unittest.TestCase):
                                *(["--modem"] if modem else []),
                                *(["--acceleration"] if acceleration else [])],
                               text=True, capture_output=True)
+
+    def test_native_console_missing_is_reported_by_modem_validation(self):
+        self.make_fit(modem=True, missing_console=True)
+        result=self.package(modem=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('ckb01-modemd',result.stderr)
 
     def test_accelerated_fit_checks_contents_and_reserved_memory(self):
         self.make_fit(wireless=True, acceleration=True)

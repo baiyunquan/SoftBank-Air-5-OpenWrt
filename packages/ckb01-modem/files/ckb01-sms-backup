@@ -1,0 +1,12 @@
+#!/bin/sh
+# Consistent hot snapshot. Never copy sms.db without its WAL while active.
+set -eu
+umask 077
+[ "$#" = 1 ] || { echo 'Usage: ckb01-sms-backup DESTINATION_DIRECTORY' >&2; exit 64; }
+dest=$1
+[ "$dest" != /etc/ckb01-modem ] || { echo 'Choose a different backup directory' >&2; exit 64; }
+mkdir -p "$dest"
+chmod 0700 "$dest"
+[ ! -f /etc/ckb01-modem/sms.db ] || /usr/sbin/ckb01-modemd --db /etc/ckb01-modem/sms.db --backup-to "$dest/sms.db"
+[ ! -f /etc/ckb01-modem/cell-recovery.json ] || cp /etc/ckb01-modem/cell-recovery.json "$dest/cell-recovery.json"
+sync

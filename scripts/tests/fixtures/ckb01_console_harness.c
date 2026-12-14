@@ -30,7 +30,9 @@ int main(int argc, char **argv) {
     if (!air_store_open(&st, argv[2]))
       return 2;
     const char *c = argv[3];
-    if (!strcmp(c, "ingest") && argc == 10)
+    if (!strcmp(c, "backup") && argc == 5)
+      o = air_store_backup(&st, argv[4]);
+    else if (!strcmp(c, "ingest") && argc == 10)
       o = air_store_ingest(&st, argv[4], argv[5], atoll(argv[6]), argv[7],
                            atoi(argv[8]));
     else if (!strcmp(c, "ingest") && argc == 9)

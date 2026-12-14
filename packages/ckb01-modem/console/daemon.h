@@ -26,6 +26,7 @@ struct AirService {
   gboolean stopping, opening, control_ready, wms_busy, sync_pending, cell_poll;
   guint qpending, allocation, cycle, transport_errors, sim_generation;
   gint64 sim_observed;
+  gboolean volatile_history;
   guint16 tid;
   QmiDevice *device;
   QmiClient *clients[4]; /* NAS, DMS, WMS, UIM */

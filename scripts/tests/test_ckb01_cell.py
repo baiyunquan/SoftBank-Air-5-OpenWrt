@@ -30,6 +30,10 @@ class CellControl(unittest.TestCase):
    self.assertNotEqual(self.run_cli('scan',x).returncode,0)
  def test_empty_clear_error_is_not_success(self):
   d=json.loads(self.run_cli('clear-empty').stdout);self.assertFalse(d['ok']);self.assertFalse(d['clear_accepted']);self.assertEqual(d['test_clears'],1)
+ def test_recovery_restores_exact_identity_and_verifies_serving(self):
+  d=json.loads(self.run_cli('recover-success').stdout);self.assertTrue(d['ok']);self.assertTrue(d['configuration_matches']);self.assertTrue(d['serving_matches']);self.assertEqual(d['test_sets'],1)
+ def test_old_boot_recovery_never_replays_lock(self):
+  d=json.loads(self.run_cli('recover-stale').stdout);self.assertFalse(d['ok']);self.assertEqual(d['test_sets'],0)
  def test_clear_ack_retains_query_error(self):
   d=json.loads(self.run_cli('clear-active').stdout);self.assertTrue(d['ok']);self.assertEqual(d['readback']['protocol_error'],3);self.assertEqual(d['lock_state'],'cleared_by_ack_empty_query')
  def test_failed_set_rolls_back_once_without_retry(self):

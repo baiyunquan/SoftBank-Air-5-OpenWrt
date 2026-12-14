@@ -32,6 +32,10 @@ capture modem-probe /usr/libexec/timeout-coreutils -k 2 45 ckb01-modem probe
 capture interrupts cat /proc/interrupts
 capture modem-heartbeat ubus call service list '{"name":"ckb01-heartbeat"}'
 capture ubus-acl-owners ls -ln /usr/share/acl.d
+capture native-console ubus call ckb01.modem status
+capture native-sms-counts ubus call ckb01.sms status
+capture native-cell-job ubus call ckb01.cell job
+capture native-console-service ubus call service list '{"name":"ckb01-console"}'
 capture cellular ubus call network.interface.cellular status
 capture cellular-counters ip -s -d link
 for evidence in /tmp/ckb01-modem*.json /tmp/ckb01-modem*.jsonl /tmp/ckb01-modem*.rc /tmp/ckb01-modem*.stderr /tmp/ckb01-modem-management.txt /tmp/ckb01-modem-rpc.txt; do

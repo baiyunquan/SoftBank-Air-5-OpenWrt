@@ -1,6 +1,6 @@
 'use strict';
 'require baseclass';
-/* Table component adapted from QModem Next cf4185d, GPL-3.0-or-later.
+/* Table component adapted from QModem Next cf4185d; see LICENSE.QModem.
  * Original layout/progress/row management retained. See NOTICE.md. */
 var progressbar_className='compat-progressbar';
 var LuciTable = function() {

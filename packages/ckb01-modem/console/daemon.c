@@ -110,6 +110,16 @@ static json_object *caps(void) {
       "\"nr_bands\":[41]},\"sms\":{\"receive\":true,\"send\":true},\"antenna_"
       "mapping\":\"unmeasured\"}");
 }
+static char *recovery_path(AirService *s) {
+  char *dir=g_path_get_dirname(s->db_path),*p=g_build_filename(dir,"cell-recovery.json",NULL);g_free(dir);return p;
+}
+static json_object *recovery_status(AirService *s) {
+  char *path=recovery_path(s), *boot=NULL;json_object *saved=read_json(path);g_free(path);
+  g_file_get_contents("/proc/sys/kernel/random/boot_id",&boot,NULL,NULL);
+  gboolean same=saved&&boot&&!strcmp(g_strstrip(boot),air_str(saved,"host_boot_id"));
+  json_object *r=air_ok();air_bool(r,"pending",same&&air_int(saved,"restoration_pending"));
+  air_bool(r,"from_this_boot",same);if(saved)json_object_object_add(r,"journal",saved);g_free(boot);return r;
+}
 static json_object *snapshot(AirService *s) {
   json_object *o = json_tokener_parse(json_object_to_json_string(s->cache));
   air_bool(o, "ok", TRUE);
@@ -124,6 +134,8 @@ static json_object *snapshot(AirService *s) {
   json_object_object_add(o, "data_session", data);
   air_num(o, "server_time", time(NULL));
   air_text(o, "data_owner", "ckb01-session");
+  air_text(o, "history_mode", s->volatile_history?"volatile":"persistent");
+  json_object_object_add(o, "recovery", recovery_status(s));
   return o;
 }
 static gboolean child_kill(gpointer data) {
@@ -194,7 +206,7 @@ static gboolean cell_watch(gpointer data) {
 static json_object *cell_start(AirService *s, json_object *args) {
   const char *action = air_str(args, "action"), *rat = air_str(args, "rat");
   if (strcmp(action, "scan") && strcmp(action, "lock") &&
-      strcmp(action, "clear"))
+      strcmp(action, "clear") && strcmp(action,"recover"))
     return air_error("INVALID_ACTION", "Unknown cell action");
   unsigned band = air_int(args, "band");
   if ((*rat && strcmp(rat, "nr")) || (band && band != 41))
@@ -224,10 +236,13 @@ static json_object *cell_start(AirService *s, json_object *args) {
   }
   AirJob *j = air_job_new(s, action);
   s->cell_job = j;
+  char *recover_file=recovery_path(s);
+  if(!strcmp(action,"recover"))argv[3]=recover_file;
   GError *e = NULL;
-  j->process = g_subprocess_newv(
-      argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE,
-      &e);
+  GSubprocessLauncher *launcher=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);
+  g_subprocess_launcher_setenv(launcher,"CKB01_CELL_RECOVERY_FILE",recover_file,TRUE);
+  j->process=g_subprocess_launcher_spawnv(launcher,argv,&e);
+  g_object_unref(launcher);g_free(recover_file);
   if (!j->process) {
     air_job_finish(j, air_error("CELL_WORKER", e->message));
     g_clear_error(&e);
@@ -323,8 +338,10 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
   if (!strcmp(obj->name, "ckb01.modem"))
     o = !strcmp(method, "capabilities") ? caps() : snapshot(s);
   else if (!strcmp(obj->name, "ckb01.cell")) {
-    if (!strcmp(method, "status"))
-      o = json_object_get(s->cell);
+    if (!strcmp(method, "status")) {
+      o = json_tokener_parse(json_object_to_json_string(s->cell));
+      json_object_object_add(o,"recovery",recovery_status(s));
+    }
     else if (!strcmp(method, "job"))
       o = s->cell_job ? json_object_get(s->cell_job->state)
                       : json_tokener_parse("{\"state\":\"idle\"}");
@@ -362,6 +379,7 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
       air_bool(o, "control_ready", s->control_ready);
       json_object_object_add(o, "transport", json_object_get(s->sms_status));
       air_bool(o, "busy", s->wms_busy);
+      air_text(o,"history_mode",s->volatile_history?"volatile":"persistent");
     } else if (!strcmp(method, "mark_read"))
       o = mid > 0 && end && !*end
               ? air_store_mark(&s->store, iccid, mid, air_int(a, "read"))
@@ -527,7 +545,10 @@ int main(int argc, char **argv) {
   s.db_path = g_strdup("/etc/ckb01-modem/sms.db");
   s.cli_path = g_strdup("/usr/sbin/ckb01-modem");
   s.state_dir = g_strdup("/tmp");
+  char *backup_to=NULL;
   GOptionEntry options[] = {
+      {"backup-to",0,0,G_OPTION_ARG_FILENAME,&backup_to,"Create a consistent SMS snapshot and exit",NULL},
+      {"volatile",0,0,G_OPTION_ARG_NONE,&s.volatile_history,"History is stored in RAM",NULL},
       {"db", 0, 0, G_OPTION_ARG_FILENAME, &s.db_path,
        "Persistent SQLite database", NULL},
       {"ubus", 0, 0, G_OPTION_ARG_FILENAME, &s.ubus_path, "ubus socket", NULL},
@@ -551,6 +572,11 @@ int main(int argc, char **argv) {
     g_printerr("SMS database: %s\n",
                s.store.db ? sqlite3_errmsg(s.store.db) : "open failed");
     return 1;
+  }
+  if(backup_to) {
+    json_object *result=air_store_backup(&s.store,backup_to);
+    int rc=is_ok(result)?0:1;g_print("%s\n",json_object_to_json_string(result));
+    json_object_put(result);air_store_close(&s.store);return rc;
   }
   /* A crash after a submit is ambiguous. Never turn queued sends into retries.
    */

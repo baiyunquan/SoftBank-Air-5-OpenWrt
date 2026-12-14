@@ -38,6 +38,7 @@ return view.extend({
    else taskNote.textContent = '';
    buttons.forEach(function(b) { b.disabled = busy || this.readonly; }, this);
    cancelButton.disabled = !busy || this.readonly;
+   recoveryButton.disabled = busy || this.readonly || !(s.recovery || {}).pending;
    result.textContent = JSON.stringify(j, null, 2);
    if (j.id !== previous && !busy && j.action === 'scan' && Array.isArray((j.result || {}).cells)) {
     previous = j.id;
@@ -68,10 +69,11 @@ return view.extend({
   [['scan','扫描 n41 小区'],['lock','锁定目标小区'],['clear','清除锁定']].forEach(function(v) {
    buttons.push(E('button', { 'class': 'btn cbi-button cbi-button-action', disabled: self.readonly, click: function() { return submit(v[0]); } }, v[1]));
   });
+  var recoveryButton = E('button', { 'class':'btn cbi-button-action', disabled:true, click:function() { return submit('recover'); } }, '恢复中断前的原锁');
   var cancelButton = E('button', { 'class': 'btn', disabled: true, click: function() { return cancel(currentJob.id).catch(function(e) { ui.addNotification(null,E('p',{},e.message)); }); } }, '取消扫描并恢复');
   var placeholders = E('div', { 'class': 'air5-toolbar' }, ['LTE 小区锁定（待实现）','NR NSA 锁定（待实现）','其他 NR 频段（待实现）'].map(function(t) { return E('button', { 'class':'btn',disabled:true },t); }));
   var node = E('div', {}, [E('h2', {}, 'CKB01 小区扫描与锁定'), E('p', {}, '本版已实测 n41 / NR SA。按 PCI + ARFCN 锁定，NCI 用于核验身份；同一 PCI 可能复用。未报告的邻区 SCS 保持未知，不自动套用服务小区数值。'), summary,
-   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '目标（n41）'), pci, ' ', arfcn, ' ', scs, E('p', {}, '锁定后会读回配置，并连续核对实际驻留；失败时尝试回滚。目标不会在重启时自动重施加。'), E('div', {}, buttons.concat([cancelButton]))]), placeholders,
+   E('div', { 'class': 'cbi-section' }, [E('h3', {}, '目标（n41）'), pci, ' ', arfcn, ' ', scs, E('p', {}, '锁定后会读回配置，并连续核对实际驻留；失败时尝试回滚。目标不会在重启时自动重施加。'), E('div', {}, buttons.concat([cancelButton,recoveryButton]))]), placeholders,
    E('p', {}, '扫描会暂时解除活动的小区锁，完成或失败后自动恢复原配置并核对驻留；期间蜂窝连接可能短暂波动。'),
    taskNote,
    E('div', { 'class': 'cbi-section' }, [E('h3', {}, '真实 NR PCI 扫描结果'), cells]),

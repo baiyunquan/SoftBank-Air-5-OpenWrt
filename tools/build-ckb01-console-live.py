@@ -15,6 +15,7 @@ p.add_argument('--toolchain',required=True,type=pathlib.Path)
 p.add_argument('--native-prefix',required=True,type=pathlib.Path)
 p.add_argument('--sqlite',required=True,type=pathlib.Path)
 p.add_argument('--output',required=True,type=pathlib.Path)
+p.add_argument('--with-cli',action='store_true')
 a=p.parse_args()
 root=pathlib.Path(__file__).resolve().parents[1]
 src=root/'packages/ckb01-modem'
@@ -30,12 +31,18 @@ for n,f in enumerate(sources):
     subprocess.run([str(cc),'-std=c11','-D_GNU_SOURCE','-Os','-Wall','-Wextra','-Werror',
                     '-I'+str(src/'console'),'-I'+str(src/'src'),'-I'+str(a.native_prefix/'include'),
                     *flags,'-c',str(f),'-o',str(obj)],check=True)
+cli_objects=[]
+if a.with_cli:
+    for f in sorted((src/'src').glob('*.c')):
+        obj=a.output/('cli-'+f.stem+'.o');cli_objects.append(obj)
+        subprocess.run([str(cc),'-std=c11','-D_GNU_SOURCE','-Os','-Wall','-Wextra','-Werror',
+                        *flags,'-c',str(f),'-o',str(obj)],check=True)
 sqlite=a.output/'sqlite3.o';objects.append(sqlite)
 if not sqlite.exists() or sqlite.stat().st_mtime<a.sqlite.stat().st_mtime:
     subprocess.run([str(cc),'-Os','-DSQLITE_THREADSAFE=0','-DSQLITE_OMIT_LOAD_EXTENSION',
                     '-c',str(a.sqlite),'-o',str(sqlite)],check=True)
 undefined=set()
-for obj in objects:
+for obj in objects+cli_objects:
     undefined.update(row.split()[-1] for row in subprocess.check_output([str(nm),'-u',str(obj)],text=True).splitlines())
 libs={
     'libqmi-glib.so.5':[], 'libqrtr-glib.so.0':[], 'libgio-2.0.so.0':[],
@@ -60,3 +67,8 @@ binary=a.output/'ckb01-modemd'
 subprocess.run([str(cc),*map(str,objects),'-L'+str(a.output),'-Wl,--no-as-needed',
                 *['-l:'+x for x in libs],'-o',str(binary)],check=True)
 print(binary)
+if cli_objects:
+    binary=a.output/'ckb01-modem'
+    subprocess.run([str(cc),*map(str,cli_objects),'-L'+str(a.output),'-Wl,--no-as-needed',
+                    *['-l:'+x for x in libs],'-o',str(binary)],check=True)
+    print(binary)

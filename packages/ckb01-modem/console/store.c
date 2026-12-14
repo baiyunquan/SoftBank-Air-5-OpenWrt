@@ -59,6 +59,15 @@ gboolean air_store_open(AirStore *s, const char *path) {
       "messages(iccid,contact,reference,parts,dcs,complete,ts);"
       "PRAGMA user_version=1;");
 }
+json_object *air_store_backup(AirStore *s, const char *path) {
+  sqlite3 *dest=NULL;
+  if(sqlite3_open_v2(path,&dest,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,NULL)!=SQLITE_OK){if(dest)sqlite3_close(dest);return air_error("DATABASE","Cannot open backup");}
+  chmod(path,0600);sqlite3_backup *copy=sqlite3_backup_init(dest,"main",s->db,"main");
+  int rc=copy?sqlite3_backup_step(copy,-1):SQLITE_ERROR;
+  if(copy)sqlite3_backup_finish(copy);
+  sqlite3_close(dest);
+  return rc==SQLITE_DONE?air_ok():air_error("DATABASE","Consistent SQLite backup failed");
+}
 void air_store_close(AirStore *s) {
   if (s->db) {
     sqlite3_close(s->db);

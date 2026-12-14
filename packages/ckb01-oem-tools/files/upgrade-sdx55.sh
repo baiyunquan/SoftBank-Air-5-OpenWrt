@@ -167,6 +167,12 @@ chmod 1777 "$WORK/rootfs/tmp"
 [ -e "$WORK/rootfs/dev/console" ] || mknod -m 600 "$WORK/rootfs/dev/console" c 5 1
 [ -e "$WORK/rootfs/dev/null" ] || mknod -m 666 "$WORK/rootfs/dev/null" c 1 3
 
+if [ "$ROOTFS_SRC" = / ] && [ -f /etc/ckb01-modem/sms.db ]; then
+ command -v ckb01-sms-backup >/dev/null || fail 'SMS database exists but backup helper is missing'
+ rm -f "$WORK/rootfs/etc/ckb01-modem/sms.db" "$WORK/rootfs/etc/ckb01-modem/sms.db-wal" "$WORK/rootfs/etc/ckb01-modem/sms.db-shm"
+ ckb01-sms-backup "$WORK/rootfs/etc/ckb01-modem"
+fi
+
 rootfs_mb=$(du -sm "$WORK/rootfs" | awk '{print $1}')
 p2_mib=$((TOTAL_MIB - 2))
 [ "$rootfs_mb" -le $((p2_mib - 10)) ] || fail "Rootfs size (${rootfs_mb} MiB) too large for ${p2_mib} MiB partition 2"

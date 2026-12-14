@@ -27,6 +27,7 @@ json_object *air_wms_event_decode(const char *);
 json_object *air_iccid_decode(const char *);
 char *air_wms_list_input(unsigned, int);
 gboolean air_store_open(AirStore *, const char *);
+json_object *air_store_backup(AirStore *, const char *);
 void air_store_close(AirStore *);
 json_object *air_store_ingest(AirStore *, const char *, const char *, int64_t,
                               const char *, gboolean);

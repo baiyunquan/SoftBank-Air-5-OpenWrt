@@ -1,6 +1,6 @@
 include $(TOPDIR)/rules.mk
-LUCI_TITLE:=CKB01 NR SA cell scan and lock
-LUCI_DEPENDS:=+ckb01-modem +rpcd +rpcd-mod-file +jsonfilter +coreutils-timeout
+LUCI_TITLE:=Air 5 cellular, signal, n41 cells and SMS
+LUCI_DEPENDS:=+ckb01-modem +rpcd +jsonfilter +coreutils-timeout
 LUCI_PKGARCH:=all
-PKG_LICENSE:=GPL-2.0-only
+PKG_LICENSE:=GPL-3.0-or-later
 include $(TOPDIR)/feeds/luci/luci.mk

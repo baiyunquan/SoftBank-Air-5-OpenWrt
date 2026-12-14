@@ -82,7 +82,7 @@ jobs:
             build-essential bison flex gawk gettext git glibc-source \
             libncurses-dev libssl-dev python3 rsync swig unzip wget \
             zlib1g-dev zstd u-boot-tools device-tree-compiler cpio file bsdextrautils \
-            dosfstools mtools fdisk e2fsprogs fakeroot clang lld pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev
+            dosfstools mtools fdisk e2fsprogs fakeroot clang lld cmake libsqlite3-dev pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev
           mkdir -p logs artifacts
           df -h .
 
@@ -100,7 +100,9 @@ jobs:
           tests_status=${PIPESTATUS[0]}
           node scripts/tests/test_ckb01_cell_view.js 2>&1 | tee ../logs/preflight-cell-view.log
           view_status=${PIPESTATUS[0]}
-          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 || $view_status -ne 0 ]]; then
+          node scripts/tests/test_ckb01_console_view.js 2>&1 | tee ../logs/preflight-console-view.log
+          console_status=${PIPESTATUS[0]}
+          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 || $view_status -ne 0 || $console_status -ne 0 ]]; then
             exit 1
           fi
 
@@ -198,13 +200,15 @@ jobs:
                          'PACKAGE_wireless-regdb', 'PACKAGE_ckb01-modem', 'PACKAGE_qmi-utils',
                          'PACKAGE_kmod-rmnet', 'PACKAGE_kmod-qrtr-mhi', 'PACKAGE_kmod-mhi-net',
                          'LIBQMI_WITH_QRTR_GLIB', 'LIBQMI_COLLECTION_FULL',
-                         'PACKAGE_libffi', 'PACKAGE_luci-proto-modemmanager',
-                         'PACKAGE_modemmanager', 'PACKAGE_modemmanager-rpcd',
+                         'PACKAGE_libffi', 'PACKAGE_libsqlite3', 'PACKAGE_libubus',
+                         'PACKAGE_libblobmsg-json', 'PACKAGE_luci-app-ckb01-modem',
                          'PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI',
                          'NSS_FIRMWARE_VERSION_12_5', 'PACKAGE_zram-swap',
                          'PACKAGE_kmod-inet-diag', 'PACKAGE_kmod-netlink-diag',
                          'PACKAGE_kmod-tun', 'PACKAGE_kmod-nft-tproxy', 'PACKAGE_kmod-nft-socket'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
+          for symbol in ('modemmanager', 'modemmanager-rpcd', 'luci-proto-modemmanager'):
+              assert f'CONFIG_PACKAGE_{symbol}=y' not in lines, f'Unexpected MM package {symbol}'
           PY
           then
             echo '::warning title=CKB01 configuration validation::Configuration checks failed; compilation and uploads continue.'

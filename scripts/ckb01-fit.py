@@ -143,8 +143,14 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                      "etc/uci-defaults/98-ckb01-heartbeat",
                      "usr/share/ckb01-modem/mbn-sha256.json",
                      "usr/share/ckb01-modem/endpoint-evidence.json",
-                     "usr/libexec/rpcd/ckb01.cell", "usr/libexec/ckb01-cell-job",
-                     "usr/share/rpcd/acl.d/luci-app-ckb01-cell.json",
+                     "usr/sbin/ckb01-modemd", "etc/init.d/ckb01-console", "etc/rc.d/S99ckb01-console",
+                     "etc/config/ckb01-console", "usr/sbin/ckb01-sms-backup", "lib/upgrade/keep.d/ckb01-console",
+                     "usr/share/rpcd/acl.d/luci-app-ckb01-modem.json",
+                     "www/luci-static/resources/ckb01/api.js", "www/luci-static/resources/ckb01/widgets.js",
+                     "www/luci-static/resources/ckb01/console.css",
+                     "www/luci-static/resources/view/ckb01/overview.js",
+                     "www/luci-static/resources/view/ckb01/signal.js",
+                     "www/luci-static/resources/view/ckb01/sms.js",
                      "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
                      "www/luci-static/resources/view/ckb01/cell.js"):
             require(bool(entries.get(name)), f"modem initramfs is missing {name}")
@@ -152,12 +158,19 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
         for installed, source in (("usr/sbin/ckb01-modem-wait", "ckb01-modem-wait"),
                                   ("usr/sbin/ckb01-mhi-debug", "ckb01-mhi-debug"),
                                   ("lib/netifd/proto/ckb01_qmi.sh", "ckb01_qmi.sh"),
-                                  ("usr/share/ckb01-modem/endpoint-evidence.json", "endpoint-evidence.json")):
+                                  ("usr/share/ckb01-modem/endpoint-evidence.json", "endpoint-evidence.json"),
+                                  ("etc/init.d/ckb01-console", "ckb01-console-init"),
+                                  ("etc/config/ckb01-console", "ckb01-console.config"),
+                                  ("usr/sbin/ckb01-sms-backup", "ckb01-sms-backup"),
+                                  ("lib/upgrade/keep.d/ckb01-console", "ckb01-console.keep")):
             require(entries[installed] == (modem_files / source).read_bytes(),
                     f"modem initramfs has stale or changed {installed}")
-        for lib in ("libqmi-glib.so", "libqrtr-glib.so", "libjson-c.so", "libglib-2.0.so", "libgio-2.0.so", "libgobject-2.0.so"):
+        for lib in ("libqmi-glib.so", "libqrtr-glib.so", "libjson-c.so", "libglib-2.0.so", "libgio-2.0.so", "libgobject-2.0.so", "libsqlite3.so", "libubus.so", "libubox.so", "libblobmsg_json.so"):
             require(any(Path(name).name.startswith(lib) for name in paths),
                     f"modem initramfs is missing {lib}")
+        require("usr/libexec/rpcd/ckb01.cell" not in paths,
+                "legacy rpcd cell worker collides with native ckb01.cell object")
+        require("usr/sbin/ModemManager" not in paths, "normal Air 5 image unexpectedly contains ModemManager")
         modules += ("mhi_net", "qrtr_mhi", "qrtr", "rmnet")
     if acceleration:
         for name in ('etc/init.d/nss-wifi', 'etc/rc.d/S19nss-wifi',
