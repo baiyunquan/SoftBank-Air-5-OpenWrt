@@ -10,7 +10,7 @@ is needed in the normal image.
 
 ## Pages
 
-Under LuCI → Network:
+Under the independent LuCI top-bar **Modem** category:
 
 - **Air 5 蜂窝概览**: actual module/SIM, n41 service identity, IPv4/IPv6/DNS.
 - **Air 5 信号与天线**: RSRP/RSRQ/SINR, bandwidth/ARFCN, NAS RX0/RX1 and TX,
@@ -25,7 +25,7 @@ Under LuCI → Network:
   multipart, unread, global history search, conversation/message pagination,
   local archive deletion and separately confirmed module-source deletion.
 
-The old `/admin/network/ckb01-cell` URL is retained. Only native ubus objects
+The old `/admin/network/ckb01-*` URLs redirect to `/admin/modem/*`. Only native ubus objects
 serve it. Frontend table/CSS and conversation patterns reference QModem Next;
 source/license notices are retained under the LuCI package.
 

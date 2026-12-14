@@ -21,11 +21,19 @@ assert.equal(widgets.value(null,'dBm'),'未报告');assert.equal(widgets.value(0
 const table=new widgets.Table();table.setData([{type:'plain_text',key:'SINR',value:widgets.value(null,'dB')}]);assert.equal(table.rows[0].right.textContent,'未报告');
 let polling;const notes=[];const deps={view:{extend:x=>x},poll:{add:f=>polling=f},ui:{addNotification:(a,b)=>notes.push(b)},E,L,api,widgets,document};
 const overview=load('view/ckb01/overview.js',deps);assert(overview.render({control_ready:false,capabilities:{},cell:{}}));
-const signal=load('view/ckb01/signal.js',deps);assert(signal.render({control_ready:true,server_time:10,signal:{rsrp:-70},antenna:{rx:[],tx:{power_dbm:0}}}));
+document.createElementNS=(ns,tag)=>{const n=E(tag);n.setAttribute=(k,v)=>n.attrs[k]=v;return n;};
+const signal=load('view/ckb01/signal.js',deps);const signalPage=signal.render({control_ready:true,server_time:10,signal:{observed_at:10,rsrp:-70,rsrq:-11,sinr:0},antenna:{rx:[],tx:{power_dbm:0}}});
+assert(find(signalPage,n=>n.tag==='circle'),'first live sample must draw a visible marker');
+assert(find(signalPage,n=>n.tag==='text'&&n.textContent==='-140'),'chart must have a labelled scale');
+assert(find(signalPage,n=>n.tag==='text'&&n.textContent==='现在'),'chart must have a time axis');
+
 const sms=load('view/ckb01/sms.js',deps);
 const page=sms.render([{ok:true,iccid:'SIM-A',control_ready:true,sims:[{iccid:'SIM-A',total:1,unread:1}]},{ok:true,total:1,conversations:[{contact:'10086',count:1,unread:1,timestamp:1}]}]);
 const send=find(page,n=>n.tag==='button'&&n.attrs.id==='air5-send');assert(send);assert.equal(calls.filter(c=>c[1]==='send').length,0,'render must never send');
 await send.attrs.click();assert(notes.length,'empty send must display an error');assert.equal(calls.filter(c=>c[1]==='send').length,0);
 const contact=find(page,n=>n.tag==='button'&&n.attrs['data-contact']==='10086');assert(contact);await contact.attrs.click();assert(calls.some(c=>c[1]==='list'&&c[4]==='10086'));
+const menu=JSON.parse(fs.readFileSync(path.join(root,'../../../root/usr/share/luci/menu.d/luci-app-ckb01-modem.json'),'utf8'));
+assert.equal(menu['admin/modem'].title,'Modem');
+for(const name of ['overview','signal','cell','sms']){assert.equal(menu['admin/modem/'+name].action.path,'ckb01/'+name);assert.equal(menu['admin/network/ckb01-'+name].action.type,'alias');}
 console.log('Air5 console UI: typed RPC, disabled controls, unknown/zero metrics, paging, archive and reply selection pass');
 })().catch(e=>{console.error(e);process.exitCode=1;});
