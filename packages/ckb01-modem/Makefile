@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 include $(TOPDIR)/rules.mk
 PKG_NAME:=ckb01-modem
-PKG_RELEASE:=12
+PKG_RELEASE:=13
 PKG_LICENSE:=GPL-2.0-only
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 PKG_BUILD_DEPENDS:=libqmi libqrtr-glib libjson-c
@@ -53,6 +53,8 @@ define Package/ckb01-modem/install
 	$(INSTALL_BIN) ./files/ckb01_qmi.sh $(1)/lib/netifd/proto/
 	$(INSTALL_BIN) ./files/ckb01-update $(1)/lib/netifd/
 	$(INSTALL_BIN) ./files/ckb01-session $(1)/usr/sbin/
+	$(INSTALL_BIN) ./files/ckb01-radio-init $(1)/etc/init.d/ckb01-radio
+	$(LN) ../init.d/ckb01-radio $(1)/etc/rc.d/S98ckb01-radio
 	$(INSTALL_BIN) ./files/ckb01-n78-test $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/ckb01-modem-init $(1)/etc/init.d/ckb01-modem
 	$(INSTALL_BIN) ./files/ckb01-heartbeat-init $(1)/etc/init.d/ckb01-heartbeat

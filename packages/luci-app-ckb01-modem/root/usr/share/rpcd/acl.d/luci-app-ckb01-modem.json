@@ -19,6 +19,10 @@
         ],
         "ckb01.job": [
           "get"
+        ],
+        "ckb01.radio": [
+          "read",
+          "status"
         ]
       }
     },
@@ -36,6 +40,11 @@
           "send",
           "mark_read",
           "delete"
+        ],
+        "ckb01.radio": [
+          "apply",
+          "restore",
+          "defaults"
         ]
       }
     }

@@ -344,18 +344,8 @@ int session(Modem *m, const char *apn, const char *iface, const char *device,
   const char *net = CKB01_RMNET_IFNAME;
   int radio_lock = modem_radio_lock("/var/lock/ckb01-radio.lock", 30);
   if (radio_lock < 0) goto cleanup;
-  q = request(m, 3, 0x33, NULL);
-  if (!q) {
-    close(radio_lock);
-    goto cleanup;
-  }
-  add16(q, 0x11, 0x50);
-  addhex(q, 0x16, "0000000000");
-  add8(q, 0x17, 0);
-  r = run(m, q);
+  ok = radio_policy_boot(m);
   close(radio_lock);
-  ok = good(r);
-  json_object_put(r);
   if (!ok)
     goto cleanup;
   if (!bind_wds(m, ep, 4))

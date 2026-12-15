@@ -23,7 +23,7 @@ struct AirService {
   AirStore store;
   char *db_path, *ubus_path, *state_dir, *cli_path;
   char iccid[80];
-  gboolean stopping, opening, control_ready, wms_busy, sync_pending, cell_poll;
+  gboolean stopping, opening, control_ready, wms_busy, sync_pending, cell_poll, radio_poll;
   guint qpending, allocation, cycle, transport_errors, sim_generation;
   gint64 sim_observed;
   gboolean volatile_history;
@@ -31,10 +31,10 @@ struct AirService {
   QmiDevice *device;
   QmiClient *clients[4]; /* NAS, DMS, WMS, UIM */
   GCancellable *cancel;
-  json_object *cache, *cell, *sms_status, *scs_records, *scs_candidate;
+  json_object *cache, *radio, *cell, *sms_status, *scs_records, *scs_candidate;
   guint scs_streak;
   GHashTable *jobs;
-  AirJob *cell_job, *sms_job;
+  AirJob *cell_job, *sms_job, *radio_job;
 };
 typedef void (*AirQmiDone)(AirService *, json_object *, gpointer);
 GByteArray *air_field(json_object *, const char *);

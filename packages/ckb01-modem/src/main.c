@@ -13,6 +13,7 @@ static void usage(void) {
           "restore|connect APN NETIF "
           "ENDPOINT\nckb01-modem decode SERVICE BODY_HEX"
           "\nckb01-modem [--device qrtr] cell status|scan|clear|lock PCI ARFCN SCS_KHZ BAND\n"
+          "ckb01-modem radio-policy status|apply FILE|restore FILE|defaults FILE|boot|recover\n"
           "CKB01_BACKUP_DIR must refer to a USB directory for profile operations.\n");
 }
 int main(int argc, char **argv) {
@@ -46,12 +47,12 @@ int main(int argc, char **argv) {
   bool transport_only = !strcmp(cmd, "probe") && i < argc &&
                         !strcmp(argv[i], "--transport-only");
   bool prof = !strcmp(cmd, "profile"), conn = !strcmp(cmd, "connect"),
-       rf = !strcmp(cmd, "radio"), cell = !strcmp(cmd, "cell");
+       policy = !strcmp(cmd,"radio-policy"), rf = !strcmp(cmd, "radio"), cell = !strcmp(cmd, "cell");
   if ((prof &&
        (i >= argc || (strcmp(argv[i], "cu") && strcmp(argv[i], "restore")))) ||
       (rf &&
        (i >= argc || (strcmp(argv[i], "n78") && strcmp(argv[i], "auto")))) ||
-      (!prof && !conn && !rf && !cell && strcmp(cmd, "probe") && strcmp(cmd, "status") &&
+      (!prof && !conn && !rf && !cell && !policy && strcmp(cmd, "probe") && strcmp(cmd, "status") &&
        strcmp(cmd, "discover")) ||
       (conn && argc - i != 3) ||
       ((!strcmp(cmd, "probe") || !strcmp(cmd, "status") ||
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   json_object *d = discover();
-  if (cell && !good(d)) {
+  if ((cell||policy) && !good(d)) {
     fprintf(stderr, "%s\n", json_object_to_json_string(d));
     json_object_put(d);
     return 1;
@@ -118,7 +119,9 @@ int main(int argc, char **argv) {
     return 1;
   }
   int rc = 0;
-  if (cell) {
+  if (policy) {
+    m.timeout_s=8;json_object *o=radio_policy_control(&m,argc-i,argv+i);rc=good(o)?0:1;puts(json_object_to_json_string(o));json_object_put(o);
+  } else if (cell) {
     m.timeout_s = 8;
     json_object *o = cell_control(&m, argc - i, argv + i);
     rc = good(o) ? 0 : 1;

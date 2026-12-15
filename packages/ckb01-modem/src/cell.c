@@ -495,6 +495,9 @@ static json_object *recover(Modem *m, const char *path) {
   journal(r);json_object_put(o);return r;
 }
 json_object *cell_control(Modem *m, int argc, char **argv) {
+  if(argc&&strcmp(argv[0],"status")&&access("/var/lock/ckb01-radio-policy.lock",F_OK)==0){
+    int guard=modem_radio_lock("/var/lock/ckb01-radio-policy.lock",0);if(guard<0)return failure("Radio configuration is running");close(guard);
+  }
   if(argc>0&&g_str_has_prefix(argv[0],"lte-"))return cell_lte_control(m,argc,argv);
   if(argc==2&&!strcmp(argv[0],"recover")) {
     int fd=modem_radio_lock(CKB01_CELL_LOCK,0);

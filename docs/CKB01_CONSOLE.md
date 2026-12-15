@@ -13,6 +13,8 @@ is needed in the normal image.
 Under the independent LuCI top-bar **Modem** category:
 
 - **Air 5 蜂窝概览**: actual module/SIM, LTE/NR service identity, IPv4/IPv6/DNS.
+- **Air 5 制式与频段**: dedicated LTE/NR mode, SA/NSA strategy, search priority
+  and band cards through native `ckb01.radio`. See [radio policy](CKB01_RADIO_POLICY.md).
 - **Air 5 信号与天线**: RSRP/RSRQ/SINR, bandwidth/ARFCN, NAS RX0/RX1 and TX,
   with a browser-local ten-minute chart. Unknown is distinct from zero.
   RX indices have no measured mapping to physical connectors. CQI/MCS/BLER

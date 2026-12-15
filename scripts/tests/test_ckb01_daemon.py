@@ -26,7 +26,7 @@ class DaemonContracts(unittest.TestCase):
         self.sock=str(self.path/'ubus.sock')
         cache=self.bin.parent
         prefix=cache/'native'
-        self.env={**os.environ,'LD_LIBRARY_PATH':str(prefix/'lib')}
+        self.env={**os.environ,'LD_LIBRARY_PATH':str(prefix/'lib'),'CKB01_RADIO_DIR':str(self.path)}
         acl=self.path/'acl';acl.mkdir()
         f=acl/'test.json'
         f.write_text(json.dumps({'user':getpass.getuser(),'publish':['ckb01.*'],
@@ -82,6 +82,11 @@ class DaemonContracts(unittest.TestCase):
     def test_recovery_is_not_blocked_by_unknown_serving_rat(self):
         r=self.call('ckb01.cell','start',{'action':'recover','rat':'unknown'})
         self.assertEqual(r['code'],'TRANSPORT_OFFLINE')
+
+    def test_radio_object_can_read_cache_and_blocks_offline_writes(self):
+        r=self.call('ckb01.radio','read');self.assertEqual(r['code'],'TRANSPORT_OFFLINE');self.assertIn('job',r)
+        for method in ['apply','restore','defaults']:
+            self.assertEqual(self.call('ckb01.radio',method,{'config':{}})['code'],'TRANSPORT_OFFLINE')
 
     def test_sms_can_read_archive_without_sim_but_cannot_send(self):
         self.assertTrue(self.call('ckb01.sms','list',{'iccid':'old-card'})['ok'])

@@ -37,7 +37,7 @@
   },
   "admin/modem/signal": {
     "title": "Air 5 信号与天线",
-    "order": 61,
+    "order": 62,
     "action": {
       "type": "view",
       "path": "ckb01/signal"
@@ -61,7 +61,7 @@
   },
   "admin/modem/cell": {
     "title": "Air 5 小区扫描与锁定",
-    "order": 62,
+    "order": 63,
     "action": {
       "type": "view",
       "path": "ckb01/cell"
@@ -85,7 +85,7 @@
   },
   "admin/modem/sms": {
     "title": "Air 5 短信信箱",
-    "order": 63,
+    "order": 64,
     "action": {
       "type": "view",
       "path": "ckb01/sms"
@@ -100,6 +100,19 @@
     "action": {
       "type": "alias",
       "path": "admin/modem/sms"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ckb01-modem"
+      ]
+    }
+  },
+  "admin/modem/radio": {
+    "title": "Air 5 制式与频段",
+    "order": 61,
+    "action": {
+      "type": "view",
+      "path": "ckb01/radio"
     },
     "depends": {
       "acl": [

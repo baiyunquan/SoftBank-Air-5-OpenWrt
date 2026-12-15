@@ -55,7 +55,7 @@ AirJob *air_job_new(AirService *s, const char *action) {
     gpointer k, v;
     g_hash_table_iter_init(&it, s->jobs);
     while (g_hash_table_iter_next(&it, &k, &v))
-      if (!air_job_running(v) && v != s->cell_job && v != s->sms_job) {
+      if (!air_job_running(v) && v != s->cell_job && v != s->sms_job && v != s->radio_job) {
         char *dir=g_build_filename(s->state_dir,"ckb01-jobs",NULL),*file=g_build_filename(dir,k,NULL);
         unlink(file);g_free(file);g_free(dir);
         g_hash_table_iter_remove(&it);
@@ -121,6 +121,7 @@ static void jobs_load(AirService *s) {
     g_hash_table_insert(s->jobs,g_strdup(name),j);
     if(air_job_running(j))air_job_finish(j,air_error("SERVICE_RESTARTED","Service restarted; inspect recovery status before another radio operation"));
     const char *a=air_str(state,"action");
+    if(g_str_has_prefix(a,"radio_")&&(!s->radio_job||air_int(state,"started_at")>=air_int(s->radio_job->state,"started_at")))s->radio_job=j;
     if((!strcmp(a,"scan")||!strcmp(a,"lock")||!strcmp(a,"clear")||!strcmp(a,"recover"))&&
        (!s->cell_job||air_int(state,"started_at")>=air_int(s->cell_job->state,"started_at")))s->cell_job=j;
   }
@@ -245,11 +246,52 @@ static void cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
   if (air_int(o, "restoration_pending"))
     air_text(j->state, "recovery", "needs_recovery");
   json_object *proof=air_scs_proof(o);if(air_int(proof,"ok"))scs_add(j->service,proof);json_object_put(proof);
+  if(g_str_has_prefix(air_str(j->state,"action"),"radio_")){
+    json_object *record=NULL,*config=NULL,*nas=NULL,*serving=NULL;
+    json_object_object_get_ex(o,is_ok(o)?"candidate":"before",&record);
+    if(record){json_object_object_get_ex(record,"config",&config);json_object_object_get_ex(record,"nas",&nas);if(config)json_object_object_add(j->service->radio,"config",json_object_get(config));if(nas)json_object_object_add(j->service->radio,"raw",json_object_get(nas));}
+    json_object_object_get_ex(o,"serving",&serving);if(serving)json_object_object_add(j->service->radio,"serving",json_object_get(serving));
+    air_num(j->service->radio,"observed_at",time(NULL));
+    char *p=g_strdup_printf("%s/ckb01-radio-%s.json",j->service->state_dir,j->id);unlink(p);g_free(p);}
   air_job_finish(j, o);
   g_clear_object(&j->process);
   g_clear_error(&e);
   g_free(out);
   g_free(error);
+}
+static char *radio_file(AirService *s,const char *name) {
+ (void)s;const char *dir=g_getenv("CKB01_RADIO_DIR");return g_build_filename(dir?dir:"/etc/ckb01-modem",name,NULL);
+}
+static void radio_read_done(GObject *obj,GAsyncResult *res,gpointer data) {
+ AirService *s=data;char *out=NULL,*err=NULL;GError *e=NULL;
+ if(g_subprocess_communicate_utf8_finish(G_SUBPROCESS(obj),res,&out,&err,&e)&&out&&strlen(out)<1048576) {
+  json_object *o=json_tokener_parse(out);if(o){json_object_put(s->radio);s->radio=o;air_num(o,"observed_at",time(NULL));}
+ }
+ s->radio_poll=FALSE;g_object_unref(obj);g_clear_error(&e);g_free(out);g_free(err);
+}
+static void poll_radio(AirService *s) {
+ if(!s->control_ready||s->radio_poll||air_job_running(s->radio_job)||air_job_running(s->cell_job))return;
+ GError *e=NULL;GSubprocessLauncher *l=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);const char *dir=g_getenv("CKB01_RADIO_DIR");g_subprocess_launcher_setenv(l,"CKB01_RADIO_DIR",dir?dir:"/etc/ckb01-modem",TRUE);
+ const char *argv[]={s->cli_path,"radio-policy","status",NULL};GSubprocess *p=g_subprocess_launcher_spawnv(l,argv,&e);g_object_unref(l);
+ if(p){s->radio_poll=TRUE;g_subprocess_communicate_utf8_async(p,NULL,NULL,radio_read_done,s);}g_clear_error(&e);
+}
+static gboolean radio_watch(gpointer data) {
+ AirJob *j=data;char *file=radio_file(j->service,"radio-transaction.json");json_object *o=read_json(file);g_free(file);
+ if(o){const char *pid=j->process?g_subprocess_get_identifier(j->process):NULL;if(pid&&air_int(o,"pid")==g_ascii_strtoll(pid,NULL,10)){json_object *steps=NULL;json_object_object_get_ex(o,"steps",&steps);if(steps)json_object_object_add(j->state,"steps",json_object_get(steps));if(!j->cancelled&&*air_str(o,"phase"))air_job_phase(j,air_str(o,"phase"));}json_object_put(o);}
+ if(g_get_monotonic_time()-j->started>240*G_USEC_PER_SEC){child_term(j);}return G_SOURCE_CONTINUE;
+}
+static json_object *radio_start(AirService *s,const char *method,json_object *args) {
+ if(!s->control_ready)return air_error("TRANSPORT_OFFLINE","Control transport is not ready");
+ if(air_job_running(s->radio_job)||air_job_running(s->cell_job)||air_job_running(s->sms_job))return air_error("BUSY","Another modem operation is running");
+ char action[40];g_snprintf(action,sizeof(action),"radio_%s",method);AirJob *j=air_job_new(s,action);s->radio_job=j;
+ char *request=g_strdup_printf("%s/ckb01-radio-%s.json",s->state_dir,j->id);GError *e=NULL;
+ if(!g_file_set_contents(request,json_object_to_json_string(args),-1,&e)){air_job_finish(j,air_error("PERSIST_FAILED",e?e->message:"Cannot save request"));g_clear_error(&e);g_free(request);return job_ack(j);}
+ GSubprocessLauncher *l=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_PIPE);const char *dir=g_getenv("CKB01_RADIO_DIR");g_subprocess_launcher_setenv(l,"CKB01_RADIO_DIR",dir?dir:"/etc/ckb01-modem",TRUE);
+ const char *argv[]={s->cli_path,"radio-policy",method,request,NULL};
+ if(!strcmp(method,"restore")){char *file=radio_file(s,"radio-transaction.json");json_object *t=read_json(file);g_free(file);if(air_int(t,"pending")){argv[2]="recover";argv[3]=NULL;}if(t)json_object_put(t);}
+ j->process=g_subprocess_launcher_spawnv(l,argv,&e);g_object_unref(l);g_free(request);
+ if(!j->process){air_job_finish(j,air_error("RADIO_WORKER",e?e->message:"Cannot start worker"));g_clear_error(&e);return job_ack(j);}
+ air_job_phase(j,"starting");j->watch=g_timeout_add_seconds(1,radio_watch,j);g_subprocess_communicate_utf8_async(j->process,NULL,NULL,cell_done,j);return job_ack(j);
 }
 static gboolean cell_watch(gpointer data) {
   AirJob *j = data;
@@ -284,6 +326,7 @@ static json_object *cell_start(AirService *s, json_object *args) {
   json_object *serv=NULL;json_object_object_get_ex(s->cell,"serving",&serv);
   gboolean lte=!strcmp(air_str(serv,"rat"),"lte");
   if(strcmp(action,"recover")&&*rat&&strcmp(rat,"lte")&&strcmp(rat,"nr"))return air_error("INVALID_RAT","Invalid radio technology");
+  if(air_job_running(s->radio_job))return air_error("BUSY","Radio configuration is running");
   if(air_job_running(s->cell_job))return air_error("BUSY","Cell operation is running");
   if(!s->control_ready)return air_error("TRANSPORT_OFFLINE","Control transport is not ready");
   if(strcmp(action,"recover")&&(*rat&&strcmp(rat,lte?"lte":"nr")))return air_error("STATE_CHANGED","Connection changed; refresh the page");
@@ -345,7 +388,7 @@ static void poll_cell_done(GObject *obj, GAsyncResult *res, gpointer data) {
   g_clear_error(&e);
 }
 static void poll_cell(AirService *s) {
-  if (!s->control_ready || s->cell_poll || air_job_running(s->cell_job))
+  if (!s->control_ready || s->cell_poll || air_job_running(s->cell_job)||air_job_running(s->radio_job))
     return;
   GSubprocess *p = g_subprocess_new(
       G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE, NULL,
@@ -374,6 +417,8 @@ enum {
   P_REQUEST,
   P_READ,
   P_REMOVE,
+  P_CONFIG,
+  P_CLEAR_CELL,
   __P_MAX
 };
 static const struct blobmsg_policy policy[__P_MAX] = {
@@ -393,6 +438,8 @@ static const struct blobmsg_policy policy[__P_MAX] = {
     [P_TEXT] = {.name = "text", .type = BLOBMSG_TYPE_STRING},
     [P_REQUEST] = {.name = "request_id", .type = BLOBMSG_TYPE_STRING},
     [P_READ] = {.name = "read", .type = BLOBMSG_TYPE_BOOL},
+    [P_CONFIG] = {.name="config",.type=BLOBMSG_TYPE_TABLE},
+    [P_CLEAR_CELL] = {.name="clear_cell_lock",.type=BLOBMSG_TYPE_BOOL},
     [P_REMOVE] = {.name = "remove_sources", .type = BLOBMSG_TYPE_BOOL}};
 static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
                     struct ubus_request_data *req, const char *method,
@@ -409,6 +456,14 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
     iccid = s->iccid;
   if (!strcmp(obj->name, "ckb01.modem"))
     o = !strcmp(method, "capabilities") ? caps() : snapshot(s);
+  else if(!strcmp(obj->name,"ckb01.radio")) {
+    if(!strcmp(method,"status")||!strcmp(method,"read")) {
+      o=json_tokener_parse(json_object_to_json_string(s->radio));
+      json_object_object_add(o,"modem",snapshot(s));
+      json_object_object_add(o,"job",s->radio_job?json_object_get(s->radio_job->state):json_tokener_parse("{\"state\":\"idle\"}"));
+      char *file=radio_file(s,"radio-transaction.json");json_object_object_add(o,"transaction",read_json(file));g_free(file);
+    } else o=radio_start(s,method,a);
+  }
   else if (!strcmp(obj->name, "ckb01.cell")) {
     if (!strcmp(method, "status")) {
       o = json_tokener_parse(json_object_to_json_string(s->cell));
@@ -427,7 +482,7 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
     if (!j)
       o = air_error("NOT_FOUND", "No such job");
     else if (!strcmp(method, "cancel")) {
-      if (j == s->cell_job && j->process) {
+      if ((j == s->cell_job||j==s->radio_job) && j->process) {
         child_term(j);
         o = job_ack(j);
       } else if (air_job_running(j))
@@ -511,6 +566,7 @@ static int dispatch(struct ubus_context *bus, struct ubus_object *obj,
   return 0;
 }
 #define METHOD(n) UBUS_METHOD(n, dispatch, policy)
+static const struct ubus_method radio_methods[]={METHOD("status"),METHOD("read"),METHOD("apply"),METHOD("restore"),METHOD("defaults")};
 static const struct ubus_method modem_methods[] = {
     METHOD("status"), METHOD("metrics"), METHOD("capabilities")};
 static const struct ubus_method cell_methods[] = {
@@ -524,7 +580,8 @@ static struct ubus_object_type types[] = {
     UBUS_OBJECT_TYPE("ckb01.modem", modem_methods),
     UBUS_OBJECT_TYPE("ckb01.cell", cell_methods),
     UBUS_OBJECT_TYPE("ckb01.sms", sms_methods),
-    UBUS_OBJECT_TYPE("ckb01.job", job_methods)};
+    UBUS_OBJECT_TYPE("ckb01.job", job_methods),
+    UBUS_OBJECT_TYPE("ckb01.radio",radio_methods)};
 static struct ubus_object objects[] = {
     {.name = "ckb01.modem",
      .type = &types[0],
@@ -541,7 +598,8 @@ static struct ubus_object objects[] = {
     {.name = "ckb01.job",
      .type = &types[3],
      .methods = job_methods,
-     .n_methods = G_N_ELEMENTS(job_methods)}};
+     .n_methods = G_N_ELEMENTS(job_methods)},
+    {.name="ckb01.radio",.type=&types[4],.methods=radio_methods,.n_methods=G_N_ELEMENTS(radio_methods)}};
 static void bus_lost(struct ubus_context *c) {
   (void)c;
   service->bus_lost = TRUE;
@@ -583,19 +641,20 @@ static gboolean tick(gpointer data) {
   AirService *s = data;
   bus_connect(s);
   if (s->stopping) {
-    if (!air_job_running(s->cell_job) && !s->qpending)
+    if (!air_job_running(s->cell_job) && !air_job_running(s->radio_job) && !s->qpending)
       g_main_loop_quit(s->loop);
     return G_SOURCE_CONTINUE;
   }
   air_qmi_tick(s);
   if (s->cycle % 3 == 0)
     poll_cell(s);
+  if(s->cycle % 3==0)poll_radio(s);
   s->cycle++;
   return G_SOURCE_CONTINUE;
 }
 static gboolean stop_drain(gpointer data) {
   AirService *s = data;
-  if (!air_job_running(s->cell_job) && !s->qpending && !s->opening) {
+  if (!air_job_running(s->cell_job) && !air_job_running(s->radio_job) && !s->qpending && !s->opening) {
     air_qmi_shutdown(s);
     g_main_loop_quit(s->loop);
     return G_SOURCE_REMOVE;
@@ -607,6 +666,7 @@ static gboolean stop_service(gpointer data) {
   if (!s->stopping) {
     s->stopping = TRUE;
     child_term(s->cell_job);
+    child_term(s->radio_job);
     air_qmi_shutdown(s);
     if (stop_drain(s) == G_SOURCE_CONTINUE)
       g_timeout_add(100, stop_drain, s);
@@ -665,6 +725,7 @@ int main(int argc, char **argv) {
                "AND state IN ('queued','sending')",
                NULL, NULL, NULL);
   s.cache = air_ok();
+  s.radio=air_error("TRANSPORT_OFFLINE","Waiting for radio preferences");
   s.cell = air_error("TRANSPORT_OFFLINE", "Waiting for control transport");
   s.sms_status = air_error("TRANSPORT_OFFLINE", "Waiting for WMS");
   s.jobs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, job_free);

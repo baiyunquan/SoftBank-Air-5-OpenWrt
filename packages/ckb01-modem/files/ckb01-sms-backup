@@ -8,7 +8,7 @@ dest=$1
 mkdir -p "$dest"
 chmod 0700 "$dest"
 [ ! -f /etc/ckb01-modem/sms.db ] || /usr/sbin/ckb01-modemd --db /etc/ckb01-modem/sms.db --backup-to "$dest/sms.db"
-for name in cell-recovery.json scs-evidence.json; do
+for name in cell-recovery.json scs-evidence.json radio.json radio-previous.json radio-transaction.json; do
  [ ! -f "/etc/ckb01-modem/$name" ] || cp "/etc/ckb01-modem/$name" "$dest/$name"
 done
 sync
