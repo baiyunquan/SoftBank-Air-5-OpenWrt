@@ -75,7 +75,6 @@ jobs:
         with:
           path: builder
           persist-credentials: false
-          persist-credentials: false
 
       - name: Install build dependencies
         run: |
@@ -149,7 +148,6 @@ jobs:
           ref: ${{ env.UPSTREAM_SHA }}
           fetch-depth: 1
           path: openwrt
-          persist-credentials: false
           persist-credentials: false
 
       - name: Restore OpenWrt host tools cache
