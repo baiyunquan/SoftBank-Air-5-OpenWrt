@@ -126,6 +126,11 @@ if [[ "$VARIANT" == ckb01 ]]; then
     rsync -a --delete "$pkg_dir/" "package/ckb01/$package/"
   done
   shopt -u nullglob
+  # Native build only packages LuCI; the latest binary core is installed with
+  # ARM64 apk under QEMU, at Kernel/CompileImage before targz AND initramfs creation.
+  python3 "$BUILDER_REPO/scripts/ckb01-daede.py" prepare --advisory \
+    --openwrt "$OPENWRT_DIR" \
+    --cache "${CKB01_DAEDE_CACHE:-$OPENWRT_DIR/../daede-cache}"
 fi
 
 EXTERNAL_TOOLCHAIN_ROOT="${EXTERNAL_TOOLCHAIN_ROOT:-}"

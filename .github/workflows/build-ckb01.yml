@@ -35,6 +35,8 @@ on:
       - 'scripts/ckb01-bdf.py'
       - 'scripts/ckb01-oem-bundle.py'
       - 'scripts/ckb01-toolchain.py'
+      - 'scripts/ckb01-daede.py'
+      - 'tools/ckb01-daede/**'
       - 'scripts/tests/test_ckb01_*.py'
       - 'tools/ath11k-bdencoder'
       - 'tools/ckb01-oem-recover/**'
@@ -73,6 +75,7 @@ jobs:
         with:
           path: builder
           persist-credentials: false
+          persist-credentials: false
 
       - name: Install build dependencies
         run: |
@@ -82,9 +85,19 @@ jobs:
             build-essential bison flex gawk gettext git glibc-source \
             libncurses-dev libssl-dev python3 rsync swig unzip wget \
             zlib1g-dev zstd u-boot-tools device-tree-compiler cpio file bsdextrautils \
-            dosfstools mtools fdisk e2fsprogs fakeroot clang lld cmake libsqlite3-dev pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev
+            dosfstools mtools fdisk e2fsprogs fakeroot clang lld cmake libsqlite3-dev pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev \
+            dwarves
           mkdir -p logs artifacts
           df -h .
+
+      - name: Enable ARM64 userspace installation
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 install -y qemu-user qemu-user-binfmt
+          sudo systemctl restart systemd-binfmt
+          command -v qemu-aarch64-static || command -v qemu-aarch64
+          grep -q '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
 
       - name: Check OEM BDF, management runtime and FIT validation
         id: preflight
@@ -136,6 +149,7 @@ jobs:
           ref: ${{ env.UPSTREAM_SHA }}
           fetch-depth: 1
           path: openwrt
+          persist-credentials: false
           persist-credentials: false
 
       - name: Restore OpenWrt host tools cache
@@ -207,8 +221,13 @@ jobs:
                          'PACKAGE_kmod-nss-wifi-drv', 'ATH11K_NSS_WIFI',
                          'NSS_FIRMWARE_VERSION_12_5', 'PACKAGE_zram-swap',
                          'PACKAGE_kmod-inet-diag', 'PACKAGE_kmod-netlink-diag',
-                         'PACKAGE_kmod-tun', 'PACKAGE_kmod-nft-tproxy', 'PACKAGE_kmod-nft-socket'):
+                         'PACKAGE_kmod-tun', 'PACKAGE_kmod-nft-tproxy', 'PACKAGE_kmod-nft-socket',
+                         'KERNEL_DEBUG_INFO_BTF', 'KERNEL_XDP_SOCKETS', 'KERNEL_CGROUP_BPF',
+                         'PACKAGE_kmod-sched-core', 'PACKAGE_kmod-sched-bpf', 'PACKAGE_kmod-veth',
+                         'PACKAGE_curl', 'PACKAGE_ucode-mod-socket'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
+          assert 'CONFIG_PACKAGE_luci-app-daede=m' in lines
+          assert 'CONFIG_PACKAGE_daed=y' not in lines
           for symbol in ('modemmanager', 'modemmanager-rpcd', 'luci-proto-modemmanager'):
               assert f'CONFIG_PACKAGE_{symbol}=y' not in lines, f'Unexpected MM package {symbol}'
           PY
@@ -291,6 +310,21 @@ jobs:
           make -j"$(nproc)" 2>&1 | tee ../logs/build.log || \
             make -j1 V=s 2>&1 | tee -a ../logs/build.log
 
+      - name: Collect dae installation evidence
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts/daede logs
+          cp daede-cache/lock.json artifacts/daede/ || true
+          find openwrt/build_dir -path '*/root-qualcommax/usr/share/ckb01-daede*' -type f \
+            -exec cp {} artifacts/daede/ \; 2>/dev/null || true
+          find openwrt/bin/packages -name 'luci-app-daede-*.apk' -type f \
+            -exec cp {} artifacts/daede/ \; 2>/dev/null || true
+          if [[ ! -s artifacts/daede/build.json ]]; then
+            echo '::warning title=CKB01 dae installation::No successful installation stamp found. Available firmware is retained but must not be described as dae-preinstalled.'
+            echo '- dae installation incomplete; inspect daede/INSTALL-FAILED.txt and build.log.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Validate and package USB initramfs
         id: fit_package
         continue-on-error: true
@@ -354,7 +388,7 @@ jobs:
           else
             sha256sum "${fits[0]}" "${ramdisks[0]}" | tee logs/verification-inputs.sha256
             if python3 builder/scripts/ckb01-fit.py "${fits[0]}" \
-              --initramfs "${ramdisks[0]}" --wireless --modem --acceleration --output artifacts 2>&1 | tee logs/fit-validation.log; then
+              --initramfs "${ramdisks[0]}" --wireless --modem --acceleration --daede --output artifacts 2>&1 | tee logs/fit-validation.log; then
               echo 'FIT validation passed.'
             else
               validation_status=${PIPESTATUS[0]}
@@ -418,7 +452,7 @@ jobs:
             echo '- Rootfs tarball missing: IMG has RAM recovery only, without persistent partition 2.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if python3 builder/scripts/ckb01-usb-image.py artifacts/uimage-initramfs.itb \
-            "${rootfs_opts[@]}" --output artifacts 2>&1 | tee logs/usb-image-validation.log; then
+            "${rootfs_opts[@]}" --daede --output artifacts 2>&1 | tee logs/usb-image-validation.log; then
             echo 'USB image validation passed.'
           else
             validation_status=${PIPESTATUS[0]}

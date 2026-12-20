@@ -4,6 +4,7 @@
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -109,7 +110,7 @@ def verify_oem_runtime(entries):
             "SDX55 ARMv7 ADB payload differs from provenance")
 
 
-def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=False):
+def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=False, daede=False):
     compressed = path.read_bytes()
     require(bool(compressed) and compressed in kernel,
             "the supplied initramfs bytes are not embedded in the FIT kernel")
@@ -189,6 +190,12 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                 'etc/modules.d/ath11k-ahb' not in paths,
                 'ath11k must be probed by S19nss-wifi, not early autoload')
         modules += ('nss_wifi_drv', 'tun', 'nft_tproxy', 'nft_socket', 'zram')
+    if daede:
+        spec = importlib.util.spec_from_file_location("ckb01_daede", Path(__file__).with_name("ckb01-daede.py"))
+        integration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(integration)
+        integration.verify_entries(entries)
+        modules += ("cls_bpf", "act_bpf", "veth")
     for module in modules:
         require(any(Path(name).name.replace("-", "_") in (f"{module}.ko", f"{module}.ko.zst", f"{module}.ko.gz")
                     for name in paths), f"initramfs is missing {module}")
@@ -286,7 +293,7 @@ def boot_safety(fit, kernel):
     }
 
 
-def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False):
+def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False, daede=False):
     require(prop(fit, "/configurations", "default") == "config@1", "FIT default must be config@1")
     config = "/configurations/config@1"
     kernel_node = prop(fit, config, "kernel")
@@ -332,7 +339,7 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=F
     dtb = work / "ckb01.dtb"
     dtb.write_bytes(payloads[fdt_node])
     verify_board(dtb, wireless, acceleration)
-    paths = verify_initramfs(initramfs, kernel, wireless, modem, acceleration)
+    paths = verify_initramfs(initramfs, kernel, wireless, modem, acceleration, daede)
     return dtb, paths, {
         **boot_safety(fit, kernel),
         "acceleration": {"enabled": acceleration, "core": 0 if acceleration else None,
@@ -351,7 +358,7 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=F
     }
 
 
-def package(source, initramfs, output, wireless=False, modem=False, acceleration=False):
+def package(source, initramfs, output, wireless=False, modem=False, acceleration=False, daede=False):
     with tempfile.TemporaryDirectory(prefix="ckb01-package-") as temporary:
         work = Path(temporary)
         fit = work / IMAGE_NAME
@@ -364,7 +371,7 @@ def package(source, initramfs, output, wireless=False, modem=False, acceleration
         except (OSError, zlib.error, struct.error, EOFError) as error:
             safety = {'kernel_buffer_safe': False, 'error': str(error)}
         (output / 'boot-safety.json').write_text(json.dumps(safety, indent=2) + '\n')
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration)
+        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
         alias = "/configurations/config@hk09"
         if "config@hk09" not in children(fit, "/configurations"):
             command("fdtput", "-c", fit, alias)
@@ -372,7 +379,7 @@ def package(source, initramfs, output, wireless=False, modem=False, acceleration
                             ("kernel", "kernel@1"), ("fdt", "fdt@1")):
             command("fdtput", "-t", "s", fit, alias, name, value)
         # Tree growth must preserve payload bytes and their hashes.
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration)
+        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
         command("dumpimage", "-l", fit)
         (work / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")
         (work / "initramfs-files.txt").write_text("\n".join(sorted(paths)) + "\n")
@@ -397,9 +404,10 @@ def main():
     parser.add_argument("--wireless", action="store_true", help="require CKB01 ath11k DT, BDF and runtime contents")
     parser.add_argument("--modem", action="store_true", help="require native MHI QMI/QRTR tools and dependencies")
     parser.add_argument("--acceleration", action="store_true", help="require CKB01 NSS/PPE deployment contents")
+    parser.add_argument("--daede", action="store_true", help="verify the actual preinstalled dae payload")
     args = parser.parse_args()
     try:
-        package(args.fit, args.initramfs, args.output, args.wireless, args.modem, args.acceleration)
+        package(args.fit, args.initramfs, args.output, args.wireless, args.modem, args.acceleration, args.daede)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"CKB01 FIT validation failed: {error}\n")
 

@@ -2,6 +2,8 @@
 """Tests for CKB01 USB image generation and partitioning."""
 
 import importlib.util
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import struct
@@ -39,11 +41,22 @@ class Ckb01UsbImageTests(unittest.TestCase):
             acl_dir = rootfs_tree / "usr/share/acl.d"
             acl_dir.mkdir(parents=True)
             (acl_dir / "wpad_acl.json").write_text("{}\n")
+            spec = importlib.util.spec_from_file_location("integration", self.script_path.with_name("ckb01-daede.py"))
+            integration = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(integration)
+            hashes = {}
+            for name in integration.REQUIRED:
+                dest = rootfs_tree / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if name != integration.STAMP:
+                    dest.write_bytes(b"option active_backend 'dae'" if name == "etc/config/daede" else b"fixture")
+                    hashes[name] = hashlib.sha256(dest.read_bytes()).hexdigest()
+            (rootfs_tree / integration.STAMP).write_text(json.dumps({"status": "installed", "files": hashes}))
             rootfs_tar = work / "rootfs.tar.gz"
             subprocess.run(["tar", "--owner=0", "--group=0", "-czf", str(rootfs_tar), "-C", str(rootfs_tree), "."], check=True)
 
             out_dir = work / "out"
-            self.module.package(fit_file, out_dir, rootfs=rootfs_tar)
+            self.module.package(fit_file, out_dir, rootfs=rootfs_tar, daede=True)
 
             img_file = out_dir / "air5-ckb01-usb.img"
             img_gz_file = out_dir / "air5-ckb01-usb.img.gz"

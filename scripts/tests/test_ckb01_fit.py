@@ -3,6 +3,8 @@
 
 import gzip
 import hashlib
+import importlib.util
+import json
 import os
 from pathlib import Path
 import struct
@@ -63,7 +65,7 @@ class Ckb01FitTests(unittest.TestCase):
     def make_fit(self, *, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
-                 wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False):
+                 wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False, daede=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -151,6 +153,14 @@ class Ckb01FitTests(unittest.TestCase):
                 contents[name]=(PACKAGER.parents[1]/'devices/oppo_ckb01/files'/name).read_bytes()
             if missing_nss:
                 paths.remove('lib/modules/6.18/nss-wifi-drv.ko')
+        if daede:
+            spec = importlib.util.spec_from_file_location("ckb01_daede", PACKAGER.with_name("ckb01-daede.py"))
+            integration = importlib.util.module_from_spec(spec); spec.loader.exec_module(integration)
+            payloads = {name: b'dae test payload' for name in integration.REQUIRED if name != integration.STAMP}
+            payloads['etc/config/daede'] = b"option active_backend 'dae'\n"
+            payloads[integration.STAMP] = json.dumps({'status':'installed','files':{name:hashlib.sha256(data).hexdigest() for name,data in payloads.items()}}).encode()
+            paths += list(payloads) + ['lib/modules/6.18/'+name+'.ko' for name in ('cls_bpf','act_bpf','veth')]
+            contents.update(payloads)
         archive = cpio(paths, contents)
         if compressed_initramfs:
             archive = subprocess.run(["zstd", "-q", "-c"], input=archive, capture_output=True,
@@ -381,7 +391,7 @@ class Ckb01FitTests(unittest.TestCase):
 
     def workflow_package(self, *, misplaced=False):
         """Execute the actual CI step with the Linux 6.18 Kbuild output name."""
-        self.make_fit(wireless=True, compressed_initramfs=True, modem=True, acceleration=True)
+        self.make_fit(wireless=True, compressed_initramfs=True, modem=True, acceleration=True, daede=True)
         workspace = self.work / "workspace"
         workspace.mkdir()
         repo = PACKAGER.parents[1]

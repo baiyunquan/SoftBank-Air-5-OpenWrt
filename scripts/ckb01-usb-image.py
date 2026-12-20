@@ -4,6 +4,7 @@
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -58,7 +59,7 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify(image, fit, work, has_rootfs=False):
+def verify(image, fit, work, has_rootfs=False, daede=False):
     expected_bytes = IMAGE_BYTES_DUAL if has_rootfs else IMAGE_BYTES_SINGLE
     require(image.stat().st_size == expected_bytes,
             f"USB image size must be {expected_bytes} bytes, got {image.stat().st_size}")
@@ -122,6 +123,26 @@ def verify(image, fit, work, has_rootfs=False):
         require(owner is not None and owner.groups() == ("0", "0"),
                 "ext4 wpad ACL must be root:root; non-root archive extraction breaks ubus")
 
+    if daede:
+        require(has_rootfs, "dae persistent image requires a rootfs")
+        spec = importlib.util.spec_from_file_location("ckb01_daede", Path(__file__).with_name("ckb01-daede.py"))
+        integration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(integration)
+        entries = {}
+        for name in integration.REQUIRED:
+            out = work / ("dae-check-" + name.replace("/", "_"))
+            command("debugfs", "-R", f"dump /{name} {out}", part2_file)
+            require(out.exists(), f"ext4 missing dae payload: {name}")
+            entries[name] = out.read_bytes()
+        for name in ("usr/bin/daed", "etc/init.d/daed"):
+            stat = command("debugfs", "-R", f"stat /{name}", part2_file)
+            require("Inode:" not in stat, f"ext4 contains unwanted {name}")
+        integration.verify_entries(entries)
+        for name in ("usr/share/luci/menu.d/luci-app-daede.json", "usr/share/rpcd/acl.d/luci-app-daede.json"):
+            stat = command("debugfs", "-R", f"stat /{name}", part2_file)
+            owner = re.search(r"User:\s*(\d+)\s+Group:\s*(\d+)", stat)
+            require(owner is not None and owner.groups() == ("0", "0"), "ext4 dae ACL/menu ownership must be root:root")
+
     report = {
         "image": image.name,
         "image_bytes": expected_bytes,
@@ -156,7 +177,7 @@ def verify(image, fit, work, has_rootfs=False):
     return report
 
 
-def package(fit, output, rootfs=None):
+def package(fit, output, rootfs=None, daede=False):
     require(fit.is_file() and 0 < fit.stat().st_size < PARTITION_1_BYTES - 4 * 1024 * 1024,
             "source FIT is missing, empty or too large for the boot partition")
     with fit.open("rb") as stream:
@@ -232,7 +253,7 @@ def package(fit, output, rootfs=None):
                 shutil.copyfileobj(src, dst, 1024 * 1024)
 
         try:
-            report = verify(candidate, fit, work, has_rootfs=has_rootfs)
+            report = verify(candidate, fit, work, has_rootfs=has_rootfs, daede=daede)
             report["validation"] = "passed"
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             # A diagnostic mismatch must not discard an already-built image.
@@ -265,10 +286,11 @@ def main():
     parser.add_argument("--rootfs", type=Path, default=None,
                         help="Optional OpenWrt rootfs tarball to populate ext4 partition 2")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--daede", action="store_true", help="verify preinstalled dae in ext4")
     args = parser.parse_args()
     try:
         report = package(args.fit.resolve(), args.output.resolve(),
-                         rootfs=args.rootfs.resolve() if args.rootfs else None)
+                         rootfs=args.rootfs.resolve() if args.rootfs else None, daede=args.daede)
         if report.get("validation") == "failed":
             parser.exit(1, "CKB01 USB verification failed; raw IMG/GZ and report retained for upload\n")
     except (ValueError, OSError, subprocess.SubprocessError) as error:
