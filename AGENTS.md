@@ -1,7 +1,8 @@
 # Repository workflow guidance
 
-- CKB01 dae installation runs through the latest upstream main installer (resolve fresh each build and archive the generated lock) and ARM64 QEMU at Kernel/CompileImage before both initramfs and targz. Build the LuCI APK as =m with an EXTRA_DEPENDS dae runtime requirement; do not select/rebuild the Go core or pull daed. Use native kernel BTF and the ckb01-kernel-btf capability provider, never foreign BTF/kmods. Keep QEMU/host mounts out of final images, verify actual embedded/ext4 payload hashes, and retain base firmware plus installation diagnostics on advisory failure.
+- CKB01 dae installation runs through the latest upstream main installer (resolve fresh each build and archive the generated lock) and ARM64 QEMU at Kernel/CompileImage before both initramfs and targz. Build the LuCI APK as =m with an APK-compatible EXTRA_DEPENDS:=dae >=0 runtime requirement; do not select/rebuild the Go core or pull daed. Use native kernel BTF and the ckb01-kernel-btf capability provider, never foreign BTF/kmods. Keep QEMU/host mounts out of final images, verify actual embedded/ext4 payload hashes, and retain base firmware plus installation diagnostics on advisory failure.
 
+- Local LuCI Makefiles must contain the scanner marker `call BuildPackage` when luci.mk expands it indirectly. Verify package scanning as well as dumpinfo, since dumpinfo alone can succeed for a package absent from Kconfig.
 - Prohibited to use any worktree! commit directly!
 - Prefer using `ghidra-mcp` for binary analysis (ELF, `.mbn`, `modem.mdt` + `.bNN`, etc.); avoid manual Python binary parsing unless necessary.
 - DO NOT TOUCH SDX55  /sys/kernel/debug/tzdbg/*、/sys/bus/nvmem/devices/qfprom0/nvmem or /dev/mtd

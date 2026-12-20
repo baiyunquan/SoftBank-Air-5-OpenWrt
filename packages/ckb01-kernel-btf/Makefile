@@ -11,7 +11,7 @@ define Package/ckb01-kernel-btf
   SECTION:=kernel
   CATEGORY:=Kernel modules
   TITLE:=CKB01 built-in kernel BTF provider
-  DEPENDS:=@KERNEL_DEBUG_INFO_BTF +kernel
+  DEPENDS:=@KERNEL_DEBUG_INFO_BTF
   PROVIDES:=vmlinux-btf
 endef
 

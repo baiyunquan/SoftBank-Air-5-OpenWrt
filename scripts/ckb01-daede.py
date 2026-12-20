@@ -123,7 +123,9 @@ def prepare(openwrt, cache):
     makefile = makefile[:begin] + makefile[end:]
     makefile = once(makefile,
                     "DEPENDS:=+luci-base +curl +ucode-mod-socket +PACKAGE_$(PKG_NAME)_dae:dae +PACKAGE_$(PKG_NAME)_daed:daed",
-                    "DEPENDS:=+luci-base +curl +ucode-mod-socket\n\tEXTRA_DEPENDS:=dae")
+                    "DEPENDS:=+luci-base +curl +ucode-mod-socket\n\tEXTRA_DEPENDS:=dae >=0")
+    # APK FormatDepends requires a single-word version constraint. >=0 accepts
+    # the freshly resolved release without pinning or selecting a source core.
     # Runtime metadata requires dae; EXTRA_DEPENDS avoids selecting/compiling
     # a second Go backend. This package is built (=m), installed by QEMU later.
     makefile = makefile.replace("include $(INCLUDE_DIR)/package.mk",

@@ -65,7 +65,7 @@ class DaedeTests(unittest.TestCase):
                 D.prepare(ow, cache); D.prepare(ow, cache)
                 self.assertEqual(resolve.call_count, 2)
             m = (ow / "package/ckb01/luci-app-daede/Makefile").read_text()
-            self.assertIn('EXTRA_DEPENDS:=dae', m)
+            self.assertIn('EXTRA_DEPENDS:=dae >=0\n', m)
             self.assertNotIn('PACKAGE_$(PKG_NAME)_daed', m)
             self.assertLess(image.read_text().index("$(CKB01_INSTALL_DAE)"), image.read_text().index("$(call Kernel/CompileImage/Initramfs)"))
             self.assertEqual(image.read_text().count('# CKB01 dae image preparation'), 1)
