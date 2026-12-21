@@ -239,17 +239,29 @@ def install(openwrt, cache, root):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         helper = BUILDER / "tools/ckb01-daede/qemu-install.sh"
+        install_log = cache / "install.log"
         try:
-            run("sudo", "-n", "unshare", "--mount", "--propagation", "private",
-                "bash", helper, stage, cache / "install-build.sh",
-                f"http://127.0.0.1:{server.server_port}/daed", lock["sdk"],
-                shutil.which("qemu-aarch64-static") or shutil.which("qemu-aarch64") or "/usr/bin/qemu-aarch64")
+            with install_log.open("w") as output:
+                result = subprocess.run(list(map(str, (
+                    "sudo", "-n", "unshare", "--mount", "--propagation", "private",
+                    "bash", helper, stage, cache / "install-build.sh",
+                    f"http://127.0.0.1:{server.server_port}/daed", lock["sdk"],
+                    shutil.which("qemu-aarch64-static") or shutil.which("qemu-aarch64") or "/usr/bin/qemu-aarch64"
+                ))), stdout=output, stderr=subprocess.STDOUT)
+            if result.returncode:
+                tail = "\n".join(install_log.read_text(errors="replace").splitlines()[-16:])
+                raise RuntimeError(f"ARM64 dae installation exited {result.returncode}:\n{tail}")
         finally:
             server.shutdown()
             server.server_close()
             # chroot apk creates uid=0 files; return the disposable tree to
             # the build user, matching the surrounding OpenWrt staging tree.
             run("sudo", "-n", "chown", "-hR", f"{os.getuid()}:{os.getgid()}", stage)
+            if install_log.exists():
+                for tree in (root, stage):
+                    target = tree / "usr/share/ckb01-daede/install.log"
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(install_log, target)
         files = {name: digest(stage / name) for name in REQUIRED if name != STAMP}
         stamp = {"status": "installed", "source_commit": lock["source_commit"],
                  "lock_sha256": lock_sha, "luci_sha256": frontend_sha, "files": files,

@@ -314,6 +314,7 @@ jobs:
         run: |
           mkdir -p artifacts/daede logs
           cp daede-cache/lock.json artifacts/daede/ || true
+          cp daede-cache/install.log artifacts/daede/ || true
           find openwrt/build_dir -path '*/root-qualcommax/usr/share/ckb01-daede*' -type f \
             -exec cp {} artifacts/daede/ \; 2>/dev/null || true
           find openwrt/bin/packages -name 'luci-app-daede-*.apk' -type f \

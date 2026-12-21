@@ -1,5 +1,7 @@
 # Repository workflow guidance
 
+- The QEMU chroot mounts an empty /tmp, so create /var/lock and /var/run inside it before enabling dae. Preserve the helper's complete stdout/stderr as daede/install.log on success and failure. Local emulation tests must keep binfmt registration inside a disposable user and mount namespace, never register rules in the host namespace.
+
 - CKB01 dae installation runs through the latest upstream main installer (resolve fresh each build and archive the generated lock) and ARM64 QEMU at Kernel/CompileImage before both initramfs and targz. Build the LuCI APK as =m with an APK-compatible EXTRA_DEPENDS:=dae >=0 runtime requirement; do not select/rebuild the Go core or pull daed. Use native kernel BTF and the ckb01-kernel-btf capability provider, never foreign BTF/kmods. Keep QEMU/host mounts out of final images, verify actual embedded/ext4 payload hashes, and retain base firmware plus installation diagnostics on advisory failure.
 
 - Local LuCI Makefiles must contain the scanner marker `call BuildPackage` when luci.mk expands it indirectly. Verify package scanning as well as dumpinfo, since dumpinfo alone can succeed for a package absent from Kconfig.

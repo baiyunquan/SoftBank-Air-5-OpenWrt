@@ -32,12 +32,17 @@ chroot "$root" /tmp/ckb01-build/qemu-aarch64-static /bin/ash -ec '
  export PATH=/tmp/ckb01-build/bin:/usr/sbin:/usr/bin:/sbin:/bin
  export IPKG_INSTROOT=/ DAEDE_CORE=dae GITHUB_PROXY_PREFIX=""
  export DAEDE_BUILD_FEED="$1" DAEDE_BUILD_SDK="$2"
+ # /var points into /tmp on OpenWrt. The private tmpfs hides directories
+ # normally created at boot, including the procd service lock directory.
+ mkdir -p /var/lock /var/run
  /bin/ash /tmp/ckb01-build/install.sh
  apk info --exists dae luci-app-daede v2ray-geoip v2ray-geosite
  if apk info --exists daed; then exit 1; fi
  test ! -e /usr/bin/daed
- /etc/uci-defaults/90-luci-app-daede-init
- rm /etc/uci-defaults/90-luci-app-daede-init
+ if [ -f /etc/uci-defaults/90-luci-app-daede-init ]; then
+   /etc/uci-defaults/90-luci-app-daede-init
+   rm /etc/uci-defaults/90-luci-app-daede-init
+ fi
  uci set daede.config.active_backend=dae
  uci set dae.config.enabled=0
  uci commit daede
