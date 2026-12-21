@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ckb01-oem-tools
 PKG_VERSION:=2026.10.21
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_LICENSE:=Proprietary
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 

@@ -151,8 +151,14 @@ def prepare(openwrt, cache):
                 "ifeq ($(CONFIG_TARGET_qualcommax_ipq807x_DEVICE_oppo_ckb01),y)\n"
                 f"CKB01_INSTALL_DAE = python3 '{BUILDER}/scripts/ckb01-daede.py' install --advisory "
                 f"--openwrt '$(TOPDIR)' --cache '{cache}' --root '$(TARGET_DIR)'\n"
+                f"CKB01_BOOTSTRAP_ROOT = $(KERNEL_BUILD_DIR)/ckb01-bootstrap\n"
+                f"CKB01_BUILD_BOOTSTRAP = python3 '{BUILDER}/scripts/ckb01-system-image.py' bootstrap --root '$(TARGET_DIR)' --output '$(CKB01_BOOTSTRAP_ROOT)'\n"
                 "endif\n\n")
-        kernel_make.write_text(once(text, anchor, hook + anchor + "\t$(CKB01_INSTALL_DAE)\n"))
+        kernel_make.write_text(once(text, anchor, hook + anchor + "\t$(CKB01_INSTALL_DAE)\n\t$(CKB01_BUILD_BOOTSTRAP)\n"))
+    text = kernel_make.read_text()
+    if "$(call Kernel/CompileImage/Initramfs,$(CKB01_BOOTSTRAP_ROOT))" not in text:
+        kernel_make.write_text(once(text, "$(call Kernel/CompileImage/Initramfs)",
+                                   "$(call Kernel/CompileImage/Initramfs,$(CKB01_BOOTSTRAP_ROOT))"))
     (cache / "install-build.sh").write_text(adapt_installer((source / "scripts/install.sh").read_text()))
     (cache / "lock.json").write_text(json.dumps(lock, indent=2) + "\n")
     (openwrt / "files/usr/share/ckb01-daede/INSTALL-FAILED.txt").unlink(missing_ok=True)

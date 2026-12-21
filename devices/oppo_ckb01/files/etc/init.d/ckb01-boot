@@ -6,7 +6,7 @@ STOP=90
 start() {
 	local root_dev root_name boot_dev
 	. /lib/functions/ckb01-block.sh
-	root_dev=$(awk '$2 == "/" && $3 == "ext4" { print $1; exit }' /proc/mounts)
+	root_dev=$(ckb01_root_device)
 	case "$root_dev" in /dev/sd*2) ;; *) return 0;; esac
 	root_name=${root_dev##*/}
 	[ "$(cat "/sys/class/block/$root_name/partition" 2>/dev/null)" = 2 ] || return 1

@@ -67,7 +67,7 @@ class DaedeTests(unittest.TestCase):
             m = (ow / "package/ckb01/luci-app-daede/Makefile").read_text()
             self.assertIn('EXTRA_DEPENDS:=dae >=0\n', m)
             self.assertNotIn('PACKAGE_$(PKG_NAME)_daed', m)
-            self.assertLess(image.read_text().index("$(CKB01_INSTALL_DAE)"), image.read_text().index("$(call Kernel/CompileImage/Initramfs)"))
+            self.assertLess(image.read_text().index("$(CKB01_INSTALL_DAE)"), image.read_text().index("$(call Kernel/CompileImage/Initramfs,$(CKB01_BOOTSTRAP_ROOT))"))
             self.assertEqual(image.read_text().count('# CKB01 dae image preparation'), 1)
             self.assertIn('active_backend \'dae\'', (ow / 'package/ckb01/luci-app-daede/root/etc/config/daede').read_text())
 

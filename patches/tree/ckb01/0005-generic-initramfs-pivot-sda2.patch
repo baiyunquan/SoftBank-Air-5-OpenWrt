@@ -1,32 +1,25 @@
-diff --git a/target/linux/generic/other-files/init b/target/linux/generic/other-files/init
 --- a/target/linux/generic/other-files/init
 +++ b/target/linux/generic/other-files/init
-@@ -1,14 +1,112 @@
--#!/bin/sh
--# Copyright (C) 2006 OpenWrt.org
+@@ -1,14 +1,123 @@
+ #!/bin/sh
+ # Copyright (C) 2006 OpenWrt.org
 -export INITRAMFS=1
 -
 -# switch to tmpfs to allow run daemons in jail on initramfs boot
 -DIRS=$(echo *)
--NEW_ROOT=/new_root
--
--mkdir -p $NEW_ROOT
--mount -t tmpfs tmpfs $NEW_ROOT
--
--cp -pr $DIRS $NEW_ROOT
--
--exec switch_root $NEW_ROOT /sbin/init
-+#!/bin/sh
-+# Copyright (C) 2006 OpenWrt.org
 +export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 +cd /
 +. /lib/functions/ckb01-block.sh
-+NEW_ROOT=/new_root
-+
++. /lib/functions/ckb01-system.sh
+ NEW_ROOT=/new_root
+ 
+-mkdir -p $NEW_ROOT
+-mount -t tmpfs tmpfs $NEW_ROOT
 +boot_log() {
 +	echo "ckb01-init: $*"
 +}
-+
+ 
+-cp -pr $DIRS $NEW_ROOT
 +# No procd/hotplug exists yet. Use static device nodes in the initramfs.
 +make_block_node() {
 +	local name="$1" numbers
@@ -34,7 +27,8 @@ diff --git a/target/linux/generic/other-files/init b/target/linux/generic/other-
 +	numbers=$(cat "/sys/class/block/$name/dev" 2>/dev/null) || return 1
 +	mknod "/dev/$name" b "${numbers%:*}" "${numbers#*:}"
 +}
-+
+ 
+-exec switch_root $NEW_ROOT /sbin/init
 +find_usb_root() {
 +	local partition name label
 +	ROOT_DEV=""
@@ -87,9 +81,19 @@ diff --git a/target/linux/generic/other-files/init b/target/linux/generic/other-
 +		if [ -n "$ROOT_DEV" ]; then
 +			boot_log "mounting $ROOT_DEV on $NEW_ROOT"
 +			if mount -t ext4 -o rw,noatime "$ROOT_DEV" "$NEW_ROOT"; then
-+				if [ -f "$NEW_ROOT/etc/openwrt_release" ] &&
++				if [ -f "$NEW_ROOT/ckb01-system.conf" ]; then
++					if ckb01_system_mount "$NEW_ROOT"; then
++						boot_log "compressed persistent root ready: $ROOT_DEV"
++						unset INITRAMFS
++						unmount_early_fs
++						exec /bin/busybox switch_root "$NEW_ROOT" /sbin/init
++					fi
++					boot_log "compressed root failed validation/mount; using RAM recovery"
++					ckb01_system_cleanup "$NEW_ROOT"
++				elif [ -f "$NEW_ROOT/etc/openwrt_release" ] &&
 +				   [ -x "$NEW_ROOT/sbin/init" ] &&
-+				   [ -d "$NEW_ROOT/lib/modules/$(uname -r)" ]; then
++				   [ -d "$NEW_ROOT/lib/modules/$(uname -r)" ] &&
++				   [ "$(cat "$NEW_ROOT/usr/share/ckb01-system/build-id" 2>/dev/null)" = "$(cat /usr/share/ckb01-system/build-id 2>/dev/null)" ]; then
 +					boot_log "persistent root ready: $ROOT_DEV; starting OpenWrt"
 +					unset INITRAMFS
 +					unmount_early_fs
@@ -121,7 +125,7 @@ diff --git a/target/linux/generic/other-files/init b/target/linux/generic/other-
 +# failed unmount cannot make this loop descend into proc or sysfs.
 +for entry in /* /.[!.]* /..?*; do
 +	[ -e "$entry" ] || [ -L "$entry" ] || continue
-+	case "$entry" in /proc|/sys|"$NEW_ROOT") continue;; esac
++	case "$entry" in /proc|/sys|/ckb01-storage|/ckb01-rom|"$NEW_ROOT") continue;; esac
 +	cp -pr "$entry" "$NEW_ROOT/" || {
 +		boot_log "RAM copy failed at $entry; opening emergency console"
 +		exec /bin/sh </dev/console >/dev/console 2>&1

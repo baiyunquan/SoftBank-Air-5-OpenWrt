@@ -1,11 +1,13 @@
 Subject: [PATCH] qualcommax: provide the socket BPF datapath for CKB01 dae
 
 The device config enables BTF, cgroup BPF, XDP sockets and sched-bpf.
-These boolean socket options have no OpenWrt menu symbol in the pinned tree.
+The socket options have no OpenWrt menu symbol in the pinned tree.
+Build loop support in so early /init can mount the persistent SquashFS.
 
 --- a/target/linux/qualcommax/config-6.18
 +++ b/target/linux/qualcommax/config-6.18
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++CONFIG_BLK_DEV_LOOP=y
 +CONFIG_BPF_STREAM_PARSER=y
 +CONFIG_NET_SOCK_MSG=y
  CONFIG_64BIT=y

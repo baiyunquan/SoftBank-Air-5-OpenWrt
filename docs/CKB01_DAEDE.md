@@ -39,3 +39,9 @@ and never suppress raw ITB/IMG/log uploads.
 
 LuCI updates from a third-party binary feed can reintroduce its daed
 dependency; use the dae-only LuCI APK shipped with this build when upgrading.
+
+On the spuashfs-system branch the complete dae installation is carried in
+persistent SquashFS. The ITB uses a separate rescue copy without dae/geodata
+payloads so it fits the verified U-Boot memory and internal FAT budgets.
+The complete root tarball is preserved. Both roots carry the same build ID.
+See CKB01_COMPRESSED_SYSTEM.md for disk layout and upgrade details.

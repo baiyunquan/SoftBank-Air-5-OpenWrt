@@ -32,6 +32,14 @@ IMAGE_BYTES_DUAL = TOTAL_SECTORS_DUAL * SECTOR_SIZE
 IMAGE_BYTES_SINGLE = (PARTITION_1_START + PARTITION_1_SECTORS) * SECTOR_SIZE
 
 
+
+def system_module():
+    spec = importlib.util.spec_from_file_location("ckb01_system_image", Path(__file__).with_name("ckb01-system-image.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def command(*args, input=None):
     result = subprocess.run([str(arg) for arg in args], input=input,
                             capture_output=True, text=True, check=False)
@@ -59,7 +67,7 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify(image, fit, work, has_rootfs=False, daede=False):
+def verify(image, fit, work, has_rootfs=False, daede=False, compressed=False):
     expected_bytes = IMAGE_BYTES_DUAL if has_rootfs else IMAGE_BYTES_SINGLE
     require(image.stat().st_size == expected_bytes,
             f"USB image size must be {expected_bytes} bytes, got {image.stat().st_size}")
@@ -118,12 +126,16 @@ def verify(image, fit, work, has_rootfs=False, daede=False):
                 stream.seek(PARTITION_2_START * SECTOR_SIZE)
                 copy_extent(stream, destination, PARTITION_2_BYTES)
         e2fsck_check = command("e2fsck", "-f", "-n", part2_file).strip()
+        if compressed:
+            compressed_report = system_module().verify_partition(part2_file, work, daede)
+        else:
+            compressed_report = None
         acl_stat = command("debugfs", "-R", "stat /usr/share/acl.d/wpad_acl.json", part2_file)
         owner = re.search(r"User:\s*(\d+)\s+Group:\s*(\d+)", acl_stat)
-        require(owner is not None and owner.groups() == ("0", "0"),
+        require(compressed or (owner is not None and owner.groups() == ("0", "0")),
                 "ext4 wpad ACL must be root:root; non-root archive extraction breaks ubus")
 
-    if daede:
+    if daede and not compressed:
         require(has_rootfs, "dae persistent image requires a rootfs")
         spec = importlib.util.spec_from_file_location("ckb01_daede", Path(__file__).with_name("ckb01-daede.py"))
         integration = importlib.util.module_from_spec(spec)
@@ -170,6 +182,8 @@ def verify(image, fit, work, has_rootfs=False, daede=False):
             "filesystem": "ext4",
             "filesystem_check": e2fsck_check,
         }
+        if compressed:
+            report["system"] = compressed_report
         report["persistence"] = "USB partition 2 labeled AIR5ROOT becomes writable /; auto-expands on first boot; same-disk AIR5BOOT mounts read-only at /boot"
     else:
         report["persistence"] = "RAM root; settings reset on reboot"
@@ -177,7 +191,7 @@ def verify(image, fit, work, has_rootfs=False, daede=False):
     return report
 
 
-def package(fit, output, rootfs=None, daede=False):
+def package(fit, output, rootfs=None, daede=False, compressed=False):
     require(fit.is_file() and 0 < fit.stat().st_size < PARTITION_1_BYTES - 4 * 1024 * 1024,
             "source FIT is missing, empty or too large for the boot partition")
     with fit.open("rb") as stream:
@@ -189,6 +203,8 @@ def package(fit, output, rootfs=None, daede=False):
     required_tools = ["sfdisk", "mkfs.fat", "fsck.fat", "mcopy", "gzip"]
     if rootfs:
         required_tools.extend(["mkfs.ext4", "e2fsck", "debugfs", "tar", "fakeroot"])
+    if compressed:
+        required_tools.extend(["mksquashfs", "unsquashfs"])
     for tool in required_tools:
         require(shutil.which(tool), f"missing image build dependency: {tool}")
 
@@ -234,26 +250,25 @@ def package(fit, output, rootfs=None, daede=False):
                 fit, "::/uimage-initramfs.itb")
 
         if has_rootfs:
-            rootfs_tree = work / "rootfs_tree"
-            rootfs_tree.mkdir()
-
             part2_file = work / "partition-2.ext4"
-            with part2_file.open("wb") as stream:
-                stream.truncate(PARTITION_2_BYTES)
-            # Both processes must share the same fakeroot metadata database.
-            # Plain non-root tar + mkfs -d stamps the CI UID onto every inode,
-            # and ubusd refuses ACL JSON not owned by uid/gid 0.
-            command("fakeroot", "--", "sh", "-ec",
-                    'tar --numeric-owner --same-owner -xzf "$1" -C "$2"; '
-                    'exec mkfs.ext4 -F -L AIR5ROOT -d "$2" "$3"',
-                    "ckb01-rootfs", rootfs, rootfs_tree, part2_file)
+            if compressed:
+                system_module().build_partition(rootfs, part2_file, PARTITION_2_BYTES, work)
+            else:
+                rootfs_tree = work / "rootfs_tree"
+                rootfs_tree.mkdir()
+                with part2_file.open("wb") as stream:
+                    stream.truncate(PARTITION_2_BYTES)
+                command("fakeroot", "--", "sh", "-ec",
+                        'tar --numeric-owner --same-owner -xzf "$1" -C "$2"; '
+                        'exec mkfs.ext4 -F -L AIR5ROOT -d "$2" "$3"',
+                        "ckb01-rootfs", rootfs, rootfs_tree, part2_file)
 
             with part2_file.open("rb") as src, candidate.open("r+b") as dst:
                 dst.seek(PARTITION_2_START * SECTOR_SIZE)
                 shutil.copyfileobj(src, dst, 1024 * 1024)
 
         try:
-            report = verify(candidate, fit, work, has_rootfs=has_rootfs, daede=daede)
+            report = verify(candidate, fit, work, has_rootfs=has_rootfs, daede=daede, compressed=compressed)
             report["validation"] = "passed"
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             # A diagnostic mismatch must not discard an already-built image.
@@ -286,11 +301,12 @@ def main():
     parser.add_argument("--rootfs", type=Path, default=None,
                         help="Optional OpenWrt rootfs tarball to populate ext4 partition 2")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--compressed", action="store_true", help="SquashFS lower plus persistent ext4 upper/work")
     parser.add_argument("--daede", action="store_true", help="verify preinstalled dae in ext4")
     args = parser.parse_args()
     try:
         report = package(args.fit.resolve(), args.output.resolve(),
-                         rootfs=args.rootfs.resolve() if args.rootfs else None, daede=args.daede)
+                         rootfs=args.rootfs.resolve() if args.rootfs else None, daede=args.daede, compressed=args.compressed)
         if report.get("validation") == "failed":
             parser.exit(1, "CKB01 USB verification failed; raw IMG/GZ and report retained for upload\n")
     except (ValueError, OSError, subprocess.SubprocessError) as error:

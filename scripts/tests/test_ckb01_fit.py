@@ -274,6 +274,25 @@ class Ckb01FitTests(unittest.TestCase):
                                *(["--acceleration"] if acceleration else [])],
                               text=True, capture_output=True)
 
+    def test_compact_bootstrap_contract_and_identity(self):
+        spec = importlib.util.spec_from_file_location("fit_validation", PACKAGER)
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        marker = {"format": "ckb01-squashfs-v1", "build_id": "a"*64}
+        entries = {name: b"fixture" for name in REQUIRED}
+        entries.update({"usr/share/ckb01-system/build-id": ("a"*64).encode(),
+                        "usr/share/ckb01-system/bootstrap.json": json.dumps(marker).encode(),
+                        "lib/functions/ckb01-system.sh": b"mount helper",
+                        "lib/functions/ckb01-block.sh": b"block helper"})
+        for name in ("cls_bpf", "act_bpf", "veth"):
+            entries[f"lib/modules/6.18/{name}.ko"] = b"module"
+        archive = cpio(list(entries), entries)
+        path = self.work / "bootstrap.cpio"; path.write_bytes(archive)
+        module.verify_initramfs(path, archive, daede=True)
+        entries["usr/share/ckb01-system/build-id"] = b"wrong"
+        archive = cpio(list(entries), entries); path.write_bytes(archive)
+        with self.assertRaisesRegex(ValueError, "build ID mismatch"):
+            module.verify_initramfs(path, archive, daede=True)
+
     def test_native_console_missing_is_reported_by_modem_validation(self):
         self.make_fit(modem=True, missing_console=True)
         result=self.package(modem=True)

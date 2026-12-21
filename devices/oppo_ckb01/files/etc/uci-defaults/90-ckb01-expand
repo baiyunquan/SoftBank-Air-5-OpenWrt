@@ -1,7 +1,8 @@
 #!/bin/sh
 # Auto-expand Partition 2 (AIR5ROOT) to fill remaining physical disk space
 
-root_dev=$(awk '$2 == "/" && $3 == "ext4" { print $1; exit }' /proc/mounts)
+. /lib/functions/ckb01-block.sh
+root_dev=$(ckb01_root_device)
 case "$root_dev" in
     /dev/sd[a-z]2)
         root_name=${root_dev##*/}

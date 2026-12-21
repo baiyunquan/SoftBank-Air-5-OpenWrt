@@ -37,7 +37,12 @@ class Ckb01UsbImageTests(unittest.TestCase):
             rootfs_tree = work / "rootfs_tree"
             etc_dir = rootfs_tree / "etc"
             etc_dir.mkdir(parents=True)
-            (etc_dir / "openwrt_version").write_text("TEST-BUILD\n")
+            (etc_dir / "openwrt_release").write_text("TEST-BUILD\n")
+            (rootfs_tree / "sbin").mkdir()
+            (rootfs_tree / "sbin/init").write_text("#!/bin/sh\nexit 0\n")
+            (rootfs_tree / "sbin/init").chmod(0o755)
+            (rootfs_tree / "lib/modules/test").mkdir(parents=True)
+            (rootfs_tree / "lib/modules/test/dummy.ko").write_bytes(b"module")
             acl_dir = rootfs_tree / "usr/share/acl.d"
             acl_dir.mkdir(parents=True)
             (acl_dir / "wpad_acl.json").write_text("{}\n")
@@ -56,7 +61,9 @@ class Ckb01UsbImageTests(unittest.TestCase):
             subprocess.run(["tar", "--owner=0", "--group=0", "-czf", str(rootfs_tar), "-C", str(rootfs_tree), "."], check=True)
 
             out_dir = work / "out"
-            self.module.package(fit_file, out_dir, rootfs=rootfs_tar, daede=True)
+            report = self.module.package(fit_file, out_dir, rootfs=rootfs_tar, daede=True, compressed=True)
+            self.assertEqual(report['validation'], 'passed')
+            self.assertEqual(report['system']['format'], 'ckb01-squashfs-v1')
 
             img_file = out_dir / "air5-ckb01-usb.img"
             img_gz_file = out_dir / "air5-ckb01-usb.img.gz"

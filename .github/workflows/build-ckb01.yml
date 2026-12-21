@@ -19,7 +19,7 @@ on:
         required: false
         default: true
   push:
-    branches: [master]
+    branches: [master, spuashfs-system]
     paths:
       - '.github/workflows/build-ckb01.yml'
       - 'devices/common-bringup/**'
@@ -36,6 +36,8 @@ on:
       - 'scripts/ckb01-oem-bundle.py'
       - 'scripts/ckb01-toolchain.py'
       - 'scripts/ckb01-daede.py'
+      - 'scripts/ckb01-system-image.py'
+      - 'scripts/ckb01-sdx55-rw-image.py'
       - 'tools/ckb01-daede/**'
       - 'scripts/tests/test_ckb01_*.py'
       - 'tools/ath11k-bdencoder'
@@ -85,7 +87,7 @@ jobs:
             libncurses-dev libssl-dev python3 rsync swig unzip wget \
             zlib1g-dev zstd u-boot-tools device-tree-compiler cpio file bsdextrautils \
             dosfstools mtools fdisk e2fsprogs fakeroot clang lld cmake libsqlite3-dev pkg-config libqmi-glib-dev libqrtr-glib-dev libjson-c-dev libxml2-dev \
-            dwarves
+            dwarves squashfs-tools
           mkdir -p logs artifacts
           df -h .
 
@@ -340,7 +342,8 @@ jobs:
           mapfile -t ramdisks < <(find openwrt/build_dir -type f \
             -path '*/linux-*/usr/initramfs_inc_data' | sort)
           cp logs/source-versions.txt logs/config.buildinfo artifacts/
-          cp builder/docs/en/CKB01_USB_BRINGUP.md artifacts/README.md
+          cp builder/docs/CKB01_COMPRESSED_SYSTEM.md artifacts/README.md
+          cp builder/docs/CKB01_COMPRESSED_SYSTEM.md artifacts/
           cp builder/docs/cn/CKB01_WIFI_PORTING.md artifacts/
           cp builder/docs/cn/CKB01_NSS_PPE.md artifacts/
           cp builder/docs/cn/CKB01_SDX55_PORTING.md artifacts/
@@ -396,7 +399,7 @@ jobs:
               printf 'NOT DEPLOYABLE UNTIL VALIDATED. FIT validation failed with exit %s. This file accompanies the original compiled FIT, preserved as uimage-initramfs.itb. See fit-validation.log in the build logs.\n' "$validation_status" > artifacts/UNVALIDATED-FIT.txt
             fi
           fi
-          (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+          (cd artifacts && find . -type f ! -name sha256sums -print0 \
             | sort -z | xargs -0 sha256sum) > logs/artifact-sha256sums
           cp logs/artifact-sha256sums artifacts/sha256sums
           {
@@ -412,7 +415,7 @@ jobs:
             echo '- NSS core0 / PPE enabled; pool=10240, payloads=4096; zram=128MiB. Wi-Fi hardware acceptance pending; cellular auto-dial remains off.'
             echo '- TUN/TPROXY kernel dependencies included; proxy policy integration and cellular acceleration traffic acceptance pending.'
             echo '- New-firmware transport/data/reliability acceptance pending; this build has not been flashed by the workflow.'
-            echo '- FIT includes RAM recovery; complete dual-partition IMG uses persistent AIR5ROOT when available. Hardware validation pending.'
+            echo '- FIT contains compact RAM rescue; full dae + LuCI live in persistent SquashFS. USB and NAND overlay boot require hardware validation.'
             if [[ -f artifacts/fit-report.json ]]; then
               cat artifacts/fit-report.json
             else
@@ -446,19 +449,22 @@ jobs:
             echo "Found OpenWrt rootfs tarball: $rootfs_tar"
             cp "$rootfs_tar" artifacts/
             rootfs_opts=(--rootfs "$rootfs_tar")
+            if ! python3 builder/scripts/ckb01-sdx55-rw-image.py "$rootfs_tar" --daede --output artifacts/nand 2>&1 | tee logs/nand-image.log; then
+              echo '::warning title=CKB01 NAND packaging::NAND image generation/validation failed; other artifacts remain uploadable.'
+            fi
           else
             echo '::warning title=CKB01 persistent root missing::No compiled rootfs tarball found; only RAM recovery IMG can be packaged. Raw FIT and logs remain uploadable.'
             echo '- Rootfs tarball missing: IMG has RAM recovery only, without persistent partition 2.' >> "$GITHUB_STEP_SUMMARY"
           fi
           if python3 builder/scripts/ckb01-usb-image.py artifacts/uimage-initramfs.itb \
-            "${rootfs_opts[@]}" --daede --output artifacts 2>&1 | tee logs/usb-image-validation.log; then
+            "${rootfs_opts[@]}" --compressed --daede --output artifacts 2>&1 | tee logs/usb-image-validation.log; then
             echo 'USB image validation passed.'
           else
             validation_status=${PIPESTATUS[0]}
             echo "::warning title=CKB01 USB image validation::USB image checks failed (exit ${validation_status}); available FIT and metadata will still be uploaded. See usb-image-validation.log."
             echo "- USB image validation failed with exit ${validation_status}; all available FIT and metadata artifacts will still be uploaded." >> "$GITHUB_STEP_SUMMARY"
           fi
-          (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+          (cd artifacts && find . -type f ! -name sha256sums -print0 \
             | sort -z | xargs -0 sha256sum) > logs/artifact-sha256sums
           cp logs/artifact-sha256sums artifacts/sha256sums
           {
@@ -469,7 +475,7 @@ jobs:
             echo '- MBR partition table; bootable partition 1: 256 MiB FAT16 (`AIR5BOOT`) at LBA 2048.'
             if [[ ${#rootfs_opts[@]} -gt 0 ]]; then
               # shellcheck disable=SC2016
-              echo '- Partition 2: 1024 MiB ext4 (`AIR5ROOT`) persistent rootfs; auto-expands on first boot. Same-disk AIR5BOOT mounts read-only at /boot.'
+              echo '- Partition 2: AIR5ROOT ext4 carrier with compressed SquashFS and persistent upper/work; auto-expands on first boot.'
             else
               echo '- No rootfs tarball available: single-partition RAM recovery image only.'
             fi
@@ -504,7 +510,7 @@ jobs:
             echo "::warning title=CKB01 temporary USB image validation::Temporary stock-boot USB image checks failed (exit ${validation_status}); available raw images and metadata will still be uploaded. See usb-default-image-validation.log."
             echo "- Temporary stock-boot USB image validation failed with exit ${validation_status}; available raw images and metadata will still be uploaded." >> "$GITHUB_STEP_SUMMARY"
           fi
-          (cd artifacts && find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+          (cd artifacts && find . -type f ! -name sha256sums -print0 \
             | sort -z | xargs -0 sha256sum) > logs/artifact-sha256sums
           cp logs/artifact-sha256sums artifacts/sha256sums
           {

@@ -4,6 +4,7 @@
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -27,6 +28,14 @@ DEFAULT_TOTAL_MIB = 110
 MIN_TOTAL_MIB = 64
 MAX_TOTAL_MIB = 120
 DEFAULT_INODES = 16384
+
+
+
+def system_module():
+    spec = importlib.util.spec_from_file_location("ckb01_system_image", Path(__file__).with_name("ckb01-system-image.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def require(condition, message):
@@ -63,7 +72,7 @@ def copy_extent(source, destination, length):
         length -= len(chunk)
 
 
-def verify(image, total_mib=DEFAULT_TOTAL_MIB, work=None):
+def verify(image, total_mib=DEFAULT_TOTAL_MIB, work=None, daede=False):
     expected_total_sectors = total_mib * 2048
     expected_bytes = expected_total_sectors * SECTOR_SIZE
     expected_p2_sectors = expected_total_sectors - PARTITION_2_START
@@ -114,26 +123,7 @@ def verify(image, total_mib=DEFAULT_TOTAL_MIB, work=None):
         command("sfdisk", "--verify", image)
         e2fsck_out = command("e2fsck", "-f", "-n", part2_file).strip()
 
-        acl_stat = command(
-            "debugfs", "-R", "stat /usr/share/acl.d/wpad_acl.json", part2_file
-        )
-        owner = re.search(r"User:\s*(\d+)\s+Group:\s*(\d+)", acl_stat)
-        require(
-            owner is not None and owner.groups() == ("0", "0"),
-            "ext4 /usr/share/acl.d/wpad_acl.json must be owned by root:root (0:0)",
-        )
-
-        dumpe2fs_out = command("dumpe2fs", "-h", part2_file)
-        vol_match = re.search(r"Filesystem volume name:\s*(\S+)", dumpe2fs_out)
-        require(
-            vol_match is not None and vol_match.group(1) == "AIR5ROOT",
-            "partition 2 volume label must be AIR5ROOT",
-        )
-        feat_match = re.search(r"Filesystem features:\s*(.+)", dumpe2fs_out)
-        require(
-            feat_match is not None and "has_journal" not in feat_match.group(1).split(),
-            "partition 2 must disable ext4 journal (^has_journal) for UBIFS wear reduction",
-        )
+        system = system_module().verify_partition(part2_file, work, daede=daede)
 
         return {
             "image": image.name,
@@ -159,13 +149,14 @@ def verify(image, total_mib=DEFAULT_TOTAL_MIB, work=None):
                 "filesystem_check": e2fsck_out,
             },
             "acl_owner": "0:0",
+            "system": system,
         }
     finally:
         if cleanup_work is not None:
             cleanup_work.cleanup()
 
 
-def package(rootfs_tarball, output_dir, total_mib=DEFAULT_TOTAL_MIB, inodes=DEFAULT_INODES):
+def package(rootfs_tarball, output_dir, total_mib=DEFAULT_TOTAL_MIB, inodes=DEFAULT_INODES, daede=False):
     rootfs_tarball = Path(rootfs_tarball).resolve()
     output_dir = Path(output_dir).resolve()
     require(rootfs_tarball.is_file(), f"missing rootfs tarball: {rootfs_tarball}")
@@ -186,24 +177,8 @@ def package(rootfs_tarball, output_dir, total_mib=DEFAULT_TOTAL_MIB, inodes=DEFA
 
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
-        rootfs_dir = work / "rootfs"
-        rootfs_dir.mkdir()
         part2_file = work / "partition-2.ext4"
-
-        tar_q = shlex.quote(str(rootfs_tarball))
-        dir_q = shlex.quote(str(rootfs_dir))
-        p2_q = shlex.quote(str(part2_file))
-
-        # Unpack and populate ext4 inside one fakeroot session so root:root ACL ownership survives.
-        fakeroot_script = f"""set -e
-tar -xzf {tar_q} -C {dir_q}
-[ -f {dir_q}/etc/openwrt_release ] || {{ echo 'missing /etc/openwrt_release in rootfs' >&2; exit 1; }}
-[ -x {dir_q}/sbin/init ] || {{ echo 'missing executable /sbin/init in rootfs' >&2; exit 1; }}
-[ -d {dir_q}/lib/modules ] && [ -n "$(ls -A {dir_q}/lib/modules)" ] || {{ echo 'missing /lib/modules in rootfs' >&2; exit 1; }}
-truncate -s {p2_bytes} {p2_q}
-mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N {int(inodes)} -E discard -d {dir_q} {p2_q} >/dev/null
-"""
-        command("fakeroot", "sh", "-c", fakeroot_script)
+        system_module().build_partition(rootfs_tarball, part2_file, p2_bytes, work, inodes)
 
         with image.open("wb") as out:
             out.truncate(total_bytes)
@@ -223,7 +198,14 @@ mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N {int(inodes)} -E discard -d {di
         )
         command("sfdisk", "--no-reread", image, input=sfdisk_script)
 
-        report = verify(image, total_mib=total_mib, work=work)
+        try:
+            report = verify(image, total_mib=total_mib, work=work, daede=daede)
+            report['validation'] = 'passed'
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            report = {'image': IMAGE_NAME, 'image_bytes': image.stat().st_size,
+                      'image_sha256': sha256(image), 'validation': 'failed',
+                      'validation_error': str(error)}
+            print(f'::warning title=CKB01 NAND validation::{error}; retaining raw IMG/GZ')
 
     with image.open("rb") as src, gzip.open(image_gz, "wb", compresslevel=6) as dst:
         shutil.copyfileobj(src, dst)
@@ -244,10 +226,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="Output directory")
     parser.add_argument("--total-mib", type=int, default=DEFAULT_TOTAL_MIB, help=f"Total disk image MiB (default: {DEFAULT_TOTAL_MIB})")
     parser.add_argument("--inodes", type=int, default=DEFAULT_INODES, help=f"ext4 inode count (default: {DEFAULT_INODES})")
+    parser.add_argument("--daede", action="store_true", help="verify actual dae payload in SquashFS")
     args = parser.parse_args()
 
-    report = package(args.rootfs_tarball, args.output, total_mib=args.total_mib, inodes=args.inodes)
+    report = package(args.rootfs_tarball, args.output, total_mib=args.total_mib, inodes=args.inodes, daede=args.daede)
     print(json.dumps(report, indent=2))
+    if report.get("validation") == "failed":
+        parser.exit(1, "NAND validation failed; raw IMG/GZ retained\n")
 
 
 if __name__ == "__main__":

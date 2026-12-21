@@ -194,7 +194,16 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
         spec = importlib.util.spec_from_file_location("ckb01_daede", Path(__file__).with_name("ckb01-daede.py"))
         integration = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(integration)
-        integration.verify_entries(entries)
+        if "usr/share/ckb01-system/bootstrap.json" in entries:
+            marker = json.loads(entries["usr/share/ckb01-system/bootstrap.json"])
+            require(marker.get("format") == "ckb01-squashfs-v1", "unknown bootstrap format")
+            require(entries.get("usr/share/ckb01-system/build-id", b"").strip().decode() == marker["build_id"], "bootstrap build ID mismatch")
+            for name in ("lib/functions/ckb01-system.sh", "lib/functions/ckb01-block.sh"):
+                require(bool(entries.get(name)), f"bootstrap missing {name}")
+            require("usr/bin/dae" not in entries and "usr/share/v2ray/geoip.dat" not in entries,
+                    "bootstrap must leave proxy payloads in persistent SquashFS")
+        else:
+            integration.verify_entries(entries)
         modules += ("cls_bpf", "act_bpf", "veth")
     for module in modules:
         require(any(Path(name).name.replace("-", "_") in (f"{module}.ko", f"{module}.ko.zst", f"{module}.ko.gz")
@@ -345,6 +354,8 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=F
         "acceleration": {"enabled": acceleration, "core": 0 if acceleration else None,
                          "cellular_validation": "pending", "wifi_validation": "pending"},
         "board": "oppo,ckb01", "hardware_validation": "not performed",
+        "rootfs_mode": "compact-bootstrap" if "usr/share/ckb01-system/bootstrap.json" in paths else "full-initramfs",
+        "persistent_system_required_for_dae": "usr/share/ckb01-system/bootstrap.json" in paths,
         "kernel_load": "0x41000000", "kernel_entry": "0x41000000",
         "kernel_footprint_bytes": footprint, "fit_size_bytes": fit.stat().st_size,
         "initramfs_sha256": hashlib.sha256(initramfs.read_bytes()).hexdigest(),

@@ -51,7 +51,7 @@ case "$MODE" in
 	*) fail "Unsupported --mode: $MODE" ;;
 esac
 
-for cmd in ckb01-oem mkfs.ext4 e2fsck sfdisk tar gzip dd hexdump awk sed sha256sum du df mktemp; do
+for cmd in ckb01-oem mkfs.ext4 e2fsck sfdisk tar gzip dd hexdump awk sed sha256sum du df mktemp mksquashfs; do
 	command -v "$cmd" >/dev/null 2>&1 || fail "Missing required command: $cmd"
 done
 
@@ -72,7 +72,8 @@ fit_size=$(wc -c <"$FIT_PATH")
 fit_sha256=$(sha256sum "$FIT_PATH" | awk '{print $1}')
 
 # Guard against running directly off SDX55's own virtual File-Stor Gadget AIR5ROOT.
-root_dev=$(awk '$2 == "/" {print $1; exit}' /proc/mounts)
+. /lib/functions/ckb01-block.sh
+root_dev=$(ckb01_root_device)
 if [ "$ROOTFS_SRC" = / ]; then
 	case "$root_dev" in
 		/dev/sd[a-z]2)
@@ -112,7 +113,11 @@ trap cleanup EXIT
 root_free_mb=$(df -Pm "$ROOTFS_SRC" | awk 'NR==2 {print $4}')
 tmp_free_mb=$(df -Pm /tmp | awk 'NR==2 {print $4}')
 if [ "$root_free_mb" -ge 320 ]; then
-	WORK=$(mktemp -d "/.sdx55-upgrade.XXXXXX")
+	if [ -d /overlay/upper ]; then
+        WORK=$(mktemp -d "/overlay/.sdx55-upgrade.XXXXXX")
+    else
+        WORK=$(mktemp -d "/.sdx55-upgrade.XXXXXX")
+    fi
 elif [ "$tmp_free_mb" -ge 280 ]; then
 	WORK=$(mktemp -d "/tmp/sdx55-upgrade.XXXXXX")
 else
@@ -175,12 +180,21 @@ fi
 
 rootfs_mb=$(du -sm "$WORK/rootfs" | awk '{print $1}')
 p2_mib=$((TOTAL_MIB - 2))
-[ "$rootfs_mb" -le $((p2_mib - 10)) ] || fail "Rootfs size (${rootfs_mb} MiB) too large for ${p2_mib} MiB partition 2"
-
+[ -s "$WORK/rootfs/usr/share/ckb01-system/build-id" ] || fail 'Missing system build ID; boot a matching compressed-system USB build first'
+mkdir -p "$WORK/carrier/upper" "$WORK/carrier/work"
+chmod 755 "$WORK/carrier/upper"
+chmod 700 "$WORK/carrier/work"
+mksquashfs "$WORK/rootfs" "$WORK/carrier/system.squashfs" -noappend -comp xz -processors 2 >/dev/null
+chmod 600 "$WORK/carrier/system.squashfs"
+sq_sha=$(sha256sum "$WORK/carrier/system.squashfs" | awk '{print $1}')
+sq_bytes=$(wc -c <"$WORK/carrier/system.squashfs")
+[ "$sq_bytes" -lt $(((p2_mib - 16) * 1048576)) ] || fail 'Compressed system leaves less than 16 MiB for metadata and writable data'
+build_id=$(cat "$WORK/rootfs/usr/share/ckb01-system/build-id")
+printf 'FORMAT=ckb01-squashfs-v1\nBUILD_ID=%s\nKERNEL_RELEASE=%s\nSYSTEM_SHA256=%s\n' "$build_id" "$kver" "$sq_sha" > "$WORK/carrier/ckb01-system.conf"
 p2_sectors=$((p2_mib * 2048))
 total_sectors=$((TOTAL_MIB * 2048))
 dd if=/dev/zero of="$WORK/part2.ext4" bs=512 count=1 seek=$((p2_sectors - 1)) >/dev/null 2>&1
-mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N 16384 -E discard -d "$WORK/rootfs" "$WORK/part2.ext4" >/dev/null
+mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N 16384 -E discard -d "$WORK/carrier" "$WORK/part2.ext4" >/dev/null
 e2fsck -f -n "$WORK/part2.ext4" >/dev/null
 
 dd if=/dev/zero of="$WORK/air5-rw.img" bs=512 count=1 seek=$((total_sectors - 1)) >/dev/null 2>&1
@@ -468,6 +482,7 @@ set -e
 orig_func_sha=18984ecadef68fb55e636026325015337c17e1a101464a2ed190854e2dc505a5
 orig_mode_sha=1c3e81dae84f0e2bd93d303d3480bf373701a5c75155693cc254ec9d06fb1452
 expected_rw=$raw_sha256
+trap 'rm -f /data/air5-openwrt/air5-rw.img.new' EXIT
 expected_func=$func_sha
 expected_mode=$mode_sha
 
@@ -487,14 +502,13 @@ fi
 
 gzip -t /tmp/air5-rw.img.gz
 avail_now=\$(df -Pm /data | awk 'NR==2 {print \$4}')
-if [ "\$avail_now" -ge 55 ]; then
+if [ "\$avail_now" -ge $((sq_bytes / 1048576 + 16)) ]; then
 	gunzip -c /tmp/air5-rw.img.gz >/data/air5-openwrt/air5-rw.img.new
 	[ "\$(sha256sum /data/air5-openwrt/air5-rw.img.new | awk '{print \$1}')" = "\$expected_rw" ]
 	mv -f /data/air5-openwrt/air5-rw.img.new /data/air5-openwrt/air5-rw.img
 else
-	rm -f /data/air5-openwrt/air5-rw.img
-	gunzip -c /tmp/air5-rw.img.gz >/data/air5-openwrt/air5-rw.img
-	[ "\$(sha256sum /data/air5-openwrt/air5-rw.img | awk '{print \$1}')" = "\$expected_rw" ]
+	echo 'Insufficient space to stage new system; existing air5-rw.img retained' >&2
+	exit 1
 fi
 rm -f /tmp/air5-rw.img.gz
 

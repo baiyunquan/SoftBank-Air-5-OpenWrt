@@ -9,3 +9,7 @@ ckb01_block_label() {
 		return 1
 	fi
 }
+
+ckb01_root_device() {
+	awk '$2 == "/overlay" && $3 == "ext4" {carrier=$1} $2 == "/" && $3 == "ext4" {root=$1} END {print carrier ? carrier : root}' /proc/mounts
+}
