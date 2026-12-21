@@ -208,7 +208,33 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
     for module in modules:
         require(any(Path(name).name.replace("-", "_") in (f"{module}.ko", f"{module}.ko.zst", f"{module}.ko.gz")
                     for name in paths), f"initramfs is missing {module}")
+    for name, data in entries.items():
+        if Path(name).suffix == ".ko":
+            sections = elf64_section_names(data)
+            if sections is not None and ".BTF" in sections and ".BTF.base" not in sections:
+                require(False, f"initramfs module {name} has un-relocatable split .BTF without .BTF.base")
     return paths
+
+
+def elf64_section_names(raw):
+    if len(raw) < 64 or raw[:4] != b"\x7fELF" or raw[4] != 2 or raw[5] != 1:
+        return None
+    shoff = struct.unpack_from("<Q", raw, 40)[0]
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", raw, 58)
+    if not shentsize or not shnum or shstrndx >= shnum or shoff + shnum * shentsize > len(raw):
+        return None
+    shstr_off, shstr_size = struct.unpack_from("<QQ", raw, shoff + shstrndx * shentsize + 24)
+    if shstr_off + shstr_size > len(raw):
+        return None
+    shstr = raw[shstr_off:shstr_off + shstr_size]
+    names = set()
+    for index in range(shnum):
+        name_off = struct.unpack_from("<I", raw, shoff + index * shentsize)[0]
+        if name_off < len(shstr):
+            end = shstr.find(b"\x00", name_off)
+            if end != -1:
+                names.add(shstr[name_off:end].decode("ascii", "ignore"))
+    return names
 
 
 def verify_board(dtb, wireless=False, acceleration=False):

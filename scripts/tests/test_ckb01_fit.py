@@ -293,6 +293,49 @@ class Ckb01FitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "build ID mismatch"):
             module.verify_initramfs(path, archive, daede=True)
 
+    def test_initramfs_rejects_unrelocatable_split_btf_module(self):
+        spec = importlib.util.spec_from_file_location("fit_validation", PACKAGER)
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+
+        def make_elf64_ko(section_names):
+            shstr = b"\x00"
+            offsets = []
+            for s in section_names:
+                offsets.append(len(shstr))
+                shstr += s.encode("ascii") + b"\x00"
+            shnum = len(section_names) + 2  # NULL + sections + .shstrtab
+            shstr_name_off = len(shstr)
+            shstr += b".shstrtab\x00"
+            shoff = 64
+            shstr_off = shoff + shnum * 64
+            ehdr = bytearray(64)
+            ehdr[:6] = b"\x7fELF\x02\x01"
+            struct.pack_into("<Q", ehdr, 40, shoff)
+            struct.pack_into("<HHH", ehdr, 58, 64, shnum, shnum - 1)
+            shdrs = bytearray(shnum * 64)
+            for idx, name_off in enumerate(offsets, start=1):
+                struct.pack_into("<I", shdrs, idx * 64, name_off)
+            struct.pack_into("<I", shdrs, (shnum - 1) * 64, shstr_name_off)
+            struct.pack_into("<QQ", shdrs, (shnum - 1) * 64 + 24, shstr_off, len(shstr))
+            return bytes(ehdr + shdrs + shstr)
+
+        base_entries = {name: b"fixture" for name in REQUIRED}
+        for label, secs, should_fail in (
+            ("no_btf", [".text"], False),
+            ("relocatable_btf", [".text", ".BTF", ".BTF.base"], False),
+            ("split_btf_no_base", [".text", ".BTF"], True),
+        ):
+            entries = dict(base_entries)
+            entries["lib/modules/6.18/mhi_pci_generic.ko"] = make_elf64_ko(secs)
+            archive = cpio(list(entries), entries)
+            path = self.work / f"{label}.cpio"
+            path.write_bytes(archive)
+            if should_fail:
+                with self.assertRaisesRegex(ValueError, r"split \.BTF without \.BTF\.base"):
+                    module.verify_initramfs(path, archive)
+            else:
+                module.verify_initramfs(path, archive)
+
     def test_native_console_missing_is_reported_by_modem_validation(self):
         self.make_fit(modem=True, missing_console=True)
         result=self.package(modem=True)

@@ -204,6 +204,8 @@ def install(openwrt, cache, root):
                    "NET_SOCK_MSG", "CGROUP_BPF", "XDP_SOCKETS"):
         if f"CONFIG_{option}=y" not in kernel_config:
             raise ValueError(f"Compiled kernel lacks {option}")
+    if "CONFIG_DEBUG_INFO_BTF_MODULES=y" in kernel_config:
+        raise ValueError("Compiled kernel enabled DEBUG_INFO_BTF_MODULES (incompatible with embedded-initramfs relink)")
     sections = subprocess.check_output(["readelf", "-SW", str(kernels[0].parent / "vmlinux")], text=True)
     if ".BTF " not in sections:
         raise ValueError("Compiled kernel has no actual .BTF section")

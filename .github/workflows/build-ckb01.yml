@@ -226,6 +226,8 @@ jobs:
                          'PACKAGE_kmod-sched-core', 'PACKAGE_kmod-sched-bpf', 'PACKAGE_kmod-veth',
                          'PACKAGE_curl', 'PACKAGE_ucode-mod-socket'):
               assert f'CONFIG_{symbol}=y' in lines, f'Missing {symbol}'
+          assert 'CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y' not in lines, \
+              'Split module BTF must stay disabled for embedded-initramfs vmlinux'
           assert 'CONFIG_PACKAGE_luci-app-daede=m' in lines
           assert 'CONFIG_PACKAGE_daed=y' not in lines
           for symbol in ('modemmanager', 'modemmanager-rpcd', 'luci-proto-modemmanager'):

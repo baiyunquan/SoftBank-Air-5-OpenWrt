@@ -1,0 +1,21 @@
+Subject: [PATCH] config: allow disabling KERNEL_DEBUG_INFO_BTF_MODULES
+
+OpenWrt builds vmlinux twice when embedding an initramfs (without INITRD/RD_*
+during CompileModules, then with INITRD/RD_ZSTD during CompileImage/Initramfs).
+In-tree kernel modules lack .BTF.base and fail BTF validation (-22) when the
+second vmlinux pass shifts BTF string/type IDs. Give KERNEL_DEBUG_INFO_BTF_MODULES
+a Kconfig prompt so embedded-initramfs targets can keep /sys/kernel/btf/vmlinux
+for eBPF CO-RE (dae) without generating mismatched split module BTF.
+
+--- a/config/Config-kernel.in
++++ b/config/Config-kernel.in
+@@ -570,7 +570,8 @@ config KERNEL_DEBUG_INFO_BTF
+ 	  Required to run BPF CO-RE applications.
+ 
+ config KERNEL_DEBUG_INFO_BTF_MODULES
+-	def_bool y
++	bool "Enable BTF type information for kernel modules"
++	default y
+ 	depends on KERNEL_DEBUG_INFO_BTF
+ 
+ config KERNEL_MODULE_ALLOW_BTF_MISMATCH

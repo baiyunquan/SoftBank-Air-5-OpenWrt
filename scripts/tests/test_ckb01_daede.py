@@ -103,6 +103,30 @@ class DaedeTests(unittest.TestCase):
                 D.download("url", dest, hashlib.sha256(b"new").hexdigest())
                 self.assertEqual(dest.read_bytes(), b"new")
 
+    def test_install_rejects_debug_info_btf_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ow = base / "openwrt"
+            cache = base / "cache"
+            root = base / "root"
+            cache.mkdir()
+            root.mkdir()
+            (cache / "lock.json").write_text(json.dumps({"downloads": {}}))
+            kdir = ow / "build_dir/target-aarch64/linux-qualcommax_ipq807x/linux-6.18.64"
+            kdir.mkdir(parents=True)
+            (kdir / ".config").write_text("\n".join([
+                "CONFIG_DEBUG_INFO_BTF=y",
+                "CONFIG_DEBUG_INFO_BTF_MODULES=y",
+                "CONFIG_BPF_SYSCALL=y",
+                "CONFIG_BPF_JIT=y",
+                "CONFIG_BPF_STREAM_PARSER=y",
+                "CONFIG_NET_SOCK_MSG=y",
+                "CONFIG_CGROUP_BPF=y",
+                "CONFIG_XDP_SOCKETS=y",
+            ]) + "\n")
+            with self.assertRaisesRegex(ValueError, "DEBUG_INFO_BTF_MODULES"):
+                D.install(ow, cache, root)
+
 
 if __name__ == '__main__':
     unittest.main()
