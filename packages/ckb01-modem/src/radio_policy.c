@@ -901,6 +901,18 @@ rollback:
   if (!o)
     o = error("APPLY_FAILED", "Radio operation failed");
   if (j) {
+    /* Recovery updates serving/network in place. Preserve the failed target's
+     * evidence before those fields become the recovered baseline's state. */
+    json_object *failed = copy(o);
+    text(failed, "phase", jstr(j, "phase"));
+    num(failed, "monotonic_ms", g_get_monotonic_time() / 1000);
+    num(failed, "unix_time", time(NULL));
+    const char *evidence[] = {"serving", "network", "candidate",
+                              "rejected_readback"};
+    for (unsigned i = 0; i < G_N_ELEMENTS(evidence); i++)
+      if (at(j, evidence[i]))
+        json_object_object_add(failed, evidence[i], copy(at(j, evidence[i])));
+    json_object_object_add(j, "failure_snapshot", failed);
     phase(j, "rolling_back");
     bool shut = m->shutting_down;
     m->shutting_down = true;

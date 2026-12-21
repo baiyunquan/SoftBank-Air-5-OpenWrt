@@ -76,34 +76,8 @@ static void cache_raw(AirService *s, const char *name, json_object *o) {
 }
 static void signal_done(AirService *s, json_object *o, gpointer data) {
   (void)data;
-  json_object *sig = air_ok();
-  air_bool(sig, "ok", air_int(o, "ok"));
+  json_object *sig = air_signal_decode(o);
   stamp(sig);
-  GByteArray *b = air_field(o, "17"), *x = air_field(o, "18"),
-             *l = air_field(o, "14");
-  if (b && b->len == 4) {
-    gint16 rsrp = (gint16)u16(b->data), snr = (gint16)u16(b->data + 2);
-    air_text(sig, "rat", "nr");
-    if (rsrp != G_MININT16 && rsrp != G_MAXINT16 && rsrp != -255)
-      air_num(sig, "rsrp", rsrp);
-    if (snr != G_MININT16 && snr != G_MAXINT16)
-      json_object_object_add(sig, "sinr", json_object_new_double(snr * .1));
-    if (x && x->len == 2 && (gint16)u16(x->data) != G_MININT16)
-      air_num(sig, "rsrq", (gint16)u16(x->data));
-  } else if (l && l->len == 6) {
-    air_text(sig, "rat", "lte");
-    air_num(sig, "rssi", (gint8)l->data[0]);
-    air_num(sig, "rsrq", (gint8)l->data[1]);
-    air_num(sig, "rsrp", (gint16)u16(l->data + 2));
-    json_object_object_add(
-        sig, "sinr", json_object_new_double((gint16)u16(l->data + 4) * .1));
-  }
-  if (b)
-    g_byte_array_unref(b);
-  if (x)
-    g_byte_array_unref(x);
-  if (l)
-    g_byte_array_unref(l);
   json_object_object_add(s->cache, "signal", sig);
   cache_raw(s, "signal_raw", o);
 }

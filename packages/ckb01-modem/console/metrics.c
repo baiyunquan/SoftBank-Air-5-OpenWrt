@@ -14,6 +14,43 @@ static void value(json_object *o, const char *key, gint32 v, double scale,
                              ? json_object_new_double(v * scale)
                              : NULL);
 }
+static gint16 signal16(const guint8 *p) {
+  return (gint16)((guint16)p[0] | (guint16)p[1] << 8);
+}
+static gboolean signal_valid(gint16 v) {
+  return v != G_MININT16 && v != G_MAXINT16 && v != -255;
+}
+json_object *air_signal_decode(json_object *raw) {
+  json_object *o = air_ok(), *tlvs = NULL;
+  json_object_object_get_ex(raw, "tlvs", &tlvs);
+  air_bool(o, "ok", air_int(raw, "ok") == 1);
+  GByteArray *nr = air_unhex(air_str(tlvs, "17")),
+             *rsrq = air_unhex(air_str(tlvs, "18")),
+             *lte = air_unhex(air_str(tlvs, "14"));
+  /* NAS may include NR TLVs filled with 0x8000 while LTE is active. Their
+   * presence alone must not hide LTE metrics or select NR TX/RX queries. */
+  if (air_int(raw, "ok") == 1 && nr && nr->len == 4 &&
+      signal_valid(signal16(nr->data))) {
+    air_text(o, "rat", "nr");
+    air_num(o, "rsrp", signal16(nr->data));
+    if (signal_valid(signal16(nr->data + 2)))
+      json_object_object_add(o, "sinr", json_object_new_double(signal16(nr->data + 2) * .1));
+    if (rsrq && rsrq->len == 2 && signal_valid(signal16(rsrq->data)))
+      air_num(o, "rsrq", signal16(rsrq->data));
+  } else if (air_int(raw, "ok") == 1 && lte && lte->len == 6 &&
+             signal_valid(signal16(lte->data + 2))) {
+    air_text(o, "rat", "lte");
+    air_num(o, "rssi", (gint8)lte->data[0]);
+    air_num(o, "rsrq", (gint8)lte->data[1]);
+    air_num(o, "rsrp", signal16(lte->data + 2));
+    if (signal_valid(signal16(lte->data + 4)))
+      json_object_object_add(o, "sinr", json_object_new_double(signal16(lte->data + 4) * .1));
+  }
+  if (nr) g_byte_array_unref(nr);
+  if (rsrq) g_byte_array_unref(rsrq);
+  if (lte) g_byte_array_unref(lte);
+  return o;
+}
 json_object *air_txrx_decode(const char *hex) {
   GByteArray *b = air_unhex(hex);
   if (!b)

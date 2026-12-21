@@ -201,6 +201,24 @@ class ConsoleContracts(unittest.TestCase):
     def test_truncated_txrx_rejected(self):
         self.assertFalse(self.run_cli('txrx','10150001')['ok'])
 
+    def test_invalid_nr_signal_does_not_hide_live_lte_metrics(self):
+        raw={'ok':True,'tlvs':{'14':'b9f196fffaff','17':'00800080','18':'0080'}}
+        r=self.run_cli('signal',json.dumps(raw))
+        self.assertEqual(r['rat'],'lte');self.assertEqual(r['rsrp'],-106)
+        self.assertAlmostEqual(r['sinr'],-.6)
+        for invalid in ('0080','ff7f','01ff'):
+            raw['tlvs']['17']=invalid+'0080'
+            self.assertEqual(self.run_cli('signal',json.dumps(raw))['rat'],'lte')
+
+    def test_valid_nr_signal_and_all_invalid_signal(self):
+        raw={'ok':True,'tlvs':{'14':'b9f196fffaff','17':'a4ff2800','18':'f5ff'}}
+        r=self.run_cli('signal',json.dumps(raw))
+        self.assertEqual((r['rat'],r['rsrp'],r['sinr'],r['rsrq']),('nr',-92,4,-11))
+        raw['tlvs']={'17':'00800080','18':'0080'}
+        self.assertNotIn('rat',self.run_cli('signal',json.dumps(raw)))
+        raw['ok']=False
+        self.assertFalse(self.run_cli('signal',json.dumps(raw))['ok'])
+
     def test_wms_list_real_count_and_tag_layout(self):
         r=self.run_cli('wms-list','0200000007000000011200000000')
         self.assertEqual(r['entries'],[{'index':7,'tag':1},{'index':18,'tag':0}])

@@ -11,6 +11,9 @@ int main(int argc, char **argv) {
     o = air_sms_encode(argv[2], argv[3], atoi(argv[4]));
   else if (argc == 3 && !strcmp(argv[1], "txrx"))
     o = air_txrx_decode(argv[2]);
+  else if (argc == 3 && !strcmp(argv[1], "signal")) {
+    json_object *raw=json_tokener_parse(argv[2]);o=air_signal_decode(raw);json_object_put(raw);
+  }
   else if (argc == 3 && !strcmp(argv[1], "wms-list"))
     o = air_wms_list_decode(argv[2]);
   else if (argc == 3 && !strcmp(argv[1], "wms-raw"))

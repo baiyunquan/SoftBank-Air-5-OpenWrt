@@ -34,6 +34,8 @@ class RadioPolicy(unittest.TestCase):
   r=self.run_worker('success',{**DEFAULT,'mode':'lte'},True);self.assertTrue(r['ok'],r);self.assertEqual(r['test_clears'],1);self.assertEqual(r['serving']['rat'],'lte');self.assertEqual(r['test_ssp']['tlvs']['11'],'1000');self.assertEqual(r['test_ssp']['tlvs']['1c'],'02080c')
  def test_network_failure_restores_raw_policy_and_original_cell(self):
   r=self.run_worker('network-fail',{**DEFAULT,'mode':'lte'},True);self.assertFalse(r['ok']);self.assertFalse(r['pending'],r);self.assertEqual(r['phase'],'rolled_back');self.assertEqual(r['test_nr_sets'],1);self.assertEqual(r['test_ssp']['tlvs']['11'],'5000');self.assertEqual(r['test_ssp']['tlvs']['2b'],'02000000')
+  failed=r['failure_snapshot'];self.assertEqual(failed['code'],'NETWORK_TIMEOUT');self.assertEqual(failed['serving']['rat'],'lte');self.assertFalse(failed['network']['up']);self.assertEqual(failed['candidate']['nas']['tlvs']['11'],'1000');self.assertEqual(r['serving']['rat'],'nr')
+  self.assertEqual(json.loads((self.d/'radio-transaction.json').read_text())['failure_snapshot'],failed)
  def test_readback_mismatch_rolls_back(self):
   r=self.run_worker('mismatch');self.assertFalse(r['ok']);self.assertEqual(r['code'],'READBACK_MISMATCH');self.assertFalse(r['pending']);self.assertEqual(r['test_ssp']['tlvs']['2b'],'02000000')
  def test_cancel_during_set_rolls_back(self):
