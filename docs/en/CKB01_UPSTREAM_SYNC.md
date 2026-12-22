@@ -1,38 +1,38 @@
-# CKB01 upstream sync — 2026-12-02
+# CKB01 independent sync — 2026-12-22
+
+## Independence note
+
+This repository has decoupled from `JuliusBairaktaris/Qualcommax_NSS_Builder` (which moved to Linux 7.3). The local `upstream` remote was removed; the GitHub-level fork association is detached in place via GitHub Support (`Detach a fork`), preserving full history and URLs. Going forward, builds track official `openwrt/openwrt main` (SNAPSHOT, Linux 6.18.x) with the NSS overlay maintained independently in `baiyunquan/openwrt`.
 
 ## Source revisions
 
-- Builder upstream: `JuliusBairaktaris/Qualcommax_NSS_Builder@04d9186a` (19 new commits), merged into the existing `ckb01-pcie-edl` branch in commit `518630c3`.
-- NSS source: `JuliusBairaktaris/openwrt-ppe-nss@02e9fb482d9d664c7ac60063ef4f2f9adce8c0a2`.
-- OpenWrt main: `openwrt/openwrt@9fdf81defe107103244874a1fda6f8c7ed5070e1` (76 commits absent from the NSS source).
-- Actual source merge: `baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`, branch `ckb01-nss-main-20261202`. Both revisions above are its parents. The existing Air 6 default branch was left in place.
-- NSS packages: `JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2` (`ppe-nss` branch), pinned as a feed.
-- Kernel: Linux 6.18.64. External toolchain: official OpenWrt GCC 15.3.0 / musl 1.2.6.
-- Toolchain SHA256: `a6f38ed33de9b4aed2eaea36ceabb7e7f6636007e2926dd4f682c1c986382c6a`.
+- OpenWrt main (SNAPSHOT): `openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab` (Linux `6.18.68`, `LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`).
+- Previous base (preserved): `baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673` (branch `ckb01-nss-main-20261202`, Linux `6.18.64`).
+- New merged branch: `baiyunquan/openwrt@23b36166071124589163fd67d1c1e465484b1db4` (branch `ckb01-nss-main-20261222`, merge commit `a91f1b983b`).
+- NSS packages feed: `JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2` (pinned SHA).
+- `mac80211`: `PKG_SOURCE_VERSION:=7.2`, `PKG_RELEASE` bumped `20 -> 23`; `patches/nss-wifi/*` unchanged.
+- Prebuilt toolchain: official OpenWrt snapshot GCC 15.3.0 / musl. `scripts/ckb01-toolchain.py` now checks the sibling `sha256sums` file dynamically, with pinned fallback updated to `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1`.
 
-## Merge decisions and compatibility changes
+## Merge decisions and cherry-picked `nss-wifi-drv` fixes
 
-The source merge has 38 conflicting files. For IPQ807x board includes, retain NSS and add the upstream PMP8074 include. For IPQ60xx, retain NSS and use the upstream MP5496 include instead of the removed local CPU include. Retain NSS QCA tag options alongside the upstream redirect option in target configs. The new mainline CPRv4 driver and its DTS patches replace the old local regulator files.
+- `qca_edma` / `qca_ppe` drivers and headers: checked out from `ppe-nss/ppe-nss`, which already carries the 6.18-guarded integration of `openwrt/main`'s 60 virtual-port / fraglist-GRO commits alongside `soc/qcom/` exports, `0173..0177` IPQ8074 NPU rail support, and `65ce246be4` (already present as `3cdac6febc`).
+- `package/base-files/files/sbin/sysupgrade`: retained NSS `network shutdown/restart` together with `main`'s `ubus -S` exit-10 handoff check.
+- `target/linux/qualcommax/patches-6.18/0956-net-dsa-qca8k-support-the-qca-etype-tagging-protocol.patch`: kept the `qca-8021q`-compatible version paired with `pending-6.18/968-01..18` (applies cleanly with `--fuzz=0`, +4 line offset on Linux 6.18.68 + `714-02`).
+- Seven cherry-picked Dec 2026 `nss-wifi-drv` fixes (in order):
+  1. `68d2d3c4bb` (`6696ce6e19`): drop the port-arming work item
+  2. `b73858c7c8` (`746fa751ab`): drive only NSS core 0
+  3. `166f42b73f` (`7a4438d592`): vote the NPU rail corner through `npu_cpr` (matches `0177`'s `power-domains = <&npu_cpr 0>`)
+  4. `674a674284` (`1207f6c755`): credit firmware counters to conntrack
+  5. `902efd1e9d` (`04c84a874c`): credit a destroyed rule's last record to conntrack
+  6. `0c3c9b3051` (`f58a6998eb`): keep a bridged connection over a VLAN port
+  7. `23b3616607` (`cb5af3d440`): withdraw a bridged rule when its port leaves the bridge
+- Explicitly skipped: `e5654ef964` (`openwrt/main`'s `firewall4` is still `2026-11-12` `dab12e76` without live flowtable reload; keeps `/usr/share/nss-wifi/flowtable.sh` and `95-ckb01-nss-flowtable`) and `07f3a89014` (`tag_8021q` switch-port bridging rework).
 
-CKB01 now includes both `ipq8074.dtsi` and `ipq8074-512m.dtsi`: the latter is a memory-layout fragment in the new source and no longer includes the SoC. Add `pmp8074.dtsi` for the new CPU power domain. Retain the verified GPIO37 PHY reset, LAN1 WAN / LAN2 LAN mapping, local GICv2m MSI route, 14-slot MHI profile, DIAG startup, heartbeat and front-panel LED map.
+## Patch refresh and deduplication
 
-Remove historical patch 0004: core already ships libffi 3.8.0, which conflicts with the old add-file patch. CKB01 still uses ordinary ath11k; this sync does not enable untested NSS Wi-Fi offload.
-
-CKB01 excludes the unused video feed, whose Qt5/Qt6 definitions currently cause recursive Kconfig dependencies even when unselected. Some unrelated, unselected GStreamer packages warn about absent graphics libraries; they are not part of the router configuration. Other source/feed revisions are captured in each build's `source-versions.txt`.
-
-The builder adopts upstream reusable flavour workflows and package/signing changes. The fleet-wide scheduled build remains disabled in this device fork. CKB01's toolchain cache, URL, checksum and config expectation move together to GCC 15.3.0; apt installation retries transient fetch failures.
-
-## Local checks
-
-- All eight remaining builder patches apply to the exact source merge with `--fuzz=0`.
-- The complete generic backport / pending / hack and qualcommax kernel patch stack applies to the checksum-verified Linux 6.18.64 archive.
-- Full CKB01 DTB compiles (35,846 bytes); model is `OPPO CKB01 (SoftBank Air 5)`.
-- Cross compilation succeeds for MHI host/core/PCI/diagnostics, MHI net and WWAN control, DWC host, and generic MSI IRQ objects using the new toolchain. This is a source compatibility check, not a full firmware build or hardware acceptance.
-- External compiler executes and produces AArch64 ELF. Final defconfig retains ath11k, MHI, QMI, ModemManager, its rpcd backend and official LuCI protocol UI.
-- actionlint accepts the CKB01 workflows and the merged builder/flavour workflows; shell syntax and git whitespace checks pass.
-
-All FIT/initramfs/USB/preflight validation failures remain advisory. Genuine compilation errors remain failures. Available raw ITB, IMG and logs must still be uploaded. Firmware build success and real-device boot/network validation remain pending the new Actions build and subsequent hardware boot.
-
-## Primary branch cleanup
-
-`master` carries the source/toolchain and LED updates above with the abandoned PCIe EDL and maintenance implementation removed. The ordinary router workflow is the only CKB01 firmware build on master. PCIe DIAG routing, read-only EFS, OEM/ADB management, the 14-slot MHI profile and GICv2m MSI route are retained. The old `ckb01-pcie-edl` branch keeps the experimental history.
+- `0001-qualcommax-add-oppo-ckb01.patch`: updated `Base:` to `23b36166071124589163fd67d1c1e465484b1db4`, refreshed `ipq807x.mk` and `config-default` offsets.
+- `0002-qualcommax-enable-ckb01-ath11k.patch`: refreshed `ipq807x.mk` offset.
+- `0003-qualcommax-ckb01-sdx55.patch` (`950`) and `0006-qualcommax-ckb01-mhi-diagnostics.patch` (`951`): regenerated against Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` with `--fuzz=0` and zero offset (adapted to `6.18.68`'s `mhi_pdev->no_m3 = info->no_m3;`).
+- `0011-nss-wifi-drv-rmnet-redir.patch`: refreshed `nss_drv.h` and `nss_flow.c` offsets (`437 -> 455`).
+- `0012-qualcommax-ckb01-dae-socket-bpf.patch`: **deduplicated** by removing `CONFIG_BLK_DEV_LOOP=y` (now built-in upstream in `qualcommax/config-6.18`); retains `BPF_STREAM_PARSER`, `NETKIT`, and `NET_SOCK_MSG`.
+- `0005`, `0009`, `0010`, `0013`: unchanged, verified `--fuzz=0`.

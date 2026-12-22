@@ -11,7 +11,7 @@ GRO while redirected so downlink TCP fits MTU 1500.
 ---
 --- a/package/kernel/nss-wifi-drv/src/nss_drv.h
 +++ b/package/kernel/nss-wifi-drv/src/nss_drv.h
-@@ -568,6 +568,7 @@
+@@ -567,6 +567,7 @@
  int nss_flow_init(void);
  void nss_flow_exit(void);
  bool nss_redir_bound(int ifindex);
@@ -134,7 +134,7 @@ GRO while redirected so downlink TCP fits MTU 1500.
  		r->gro = true;
 --- a/package/kernel/nss-wifi-drv/src/nss_flow.c
 +++ b/package/kernel/nss-wifi-drv/src/nss_flow.c
-@@ -437,10 +437,10 @@
+@@ -455,10 +455,10 @@
  	 * good as any.
  	 */
  	if (!is_valid_ether_addr(eth.h_dest) && out &&

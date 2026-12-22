@@ -55,9 +55,11 @@ concurrency:
 
 env:
   UPSTREAM_REPO: baiyunquan/openwrt
-  UPSTREAM_SHA: 1176727b99d22dfca5ac3700c057e32948757673
-  # Parents of the source merge above, retained in artifact provenance.
-  OPENWRT_MAIN_SHA: 9fdf81defe107103244874a1fda6f8c7ed5070e1
+  UPSTREAM_SHA: 23b36166071124589163fd67d1c1e465484b1db4
+  # Independent 6.18 NSS + OpenWrt main snapshot merge provenance.
+  # Includes 7 cherry-picked 2026-12 nss-wifi-drv fixes on top of 02e9fb482d;
+  # qca_ppe/qca_edma synced from ppe-nss (6.18-guarded). nss-packages pinned.
+  OPENWRT_MAIN_SHA: 4c9b8b49c42ae9b2dcef17f2372be1cea24548ab
   NSS_SOURCE_SHA: 02e9fb482d9d664c7ac60063ef4f2f9adce8c0a2
   FEEDS: |
     src-git nss https://github.com/JuliusBairaktaris/nss-packages.git^1f60d7e9409930bbd298eae1831c5b76d21eb1d2

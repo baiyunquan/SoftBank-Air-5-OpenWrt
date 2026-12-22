@@ -1,38 +1,38 @@
-# CKB01 アップストリーム同期 — 2026-12-02
+# CKB01 独立同期 — 2026-12-22
+
+## 独立開発方針
+
+本リポジトリは `JuliusBairaktaris/Qualcommax_NSS_Builder`（Linux 7.3 へ移行済み）から独立しました。ローカルの `upstream` リモートを削除済みで、GitHub 上のフォーク関係は GitHub Support の `Detach a fork` により履歴と URL を保持したまま解除します。今後は公式 `openwrt/openwrt main`（SNAPSHOT、Linux 6.18.x）を追従し、`baiyunquan/openwrt` で NSS オーバーレイを独自に保守します。
 
 ## ソースリビジョン
 
-- Builder アップストリーム：`JuliusBairaktaris/Qualcommax_NSS_Builder@04d9186a`（新規 19 コミット）、コミット `518630c3` にて既存の `ckb01-pcie-edl` ブランチへマージ。
-- NSS ソース：`JuliusBairaktaris/openwrt-ppe-nss@02e9fb482d9d664c7ac60063ef4f2f9adce8c0a2`。
-- OpenWrt main：`openwrt/openwrt@9fdf81defe107103244874a1fda6f8c7ed5070e1`（NSS ソースに含まれていない 76 コミット）。
-- 実際のソースマージ：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`、ブランチ `ckb01-nss-main-20261202`。上記 2 つのリビジョンがその親コミットです。既存の Air 6 デフォルトブランチはそのまま残しました。
-- NSS パッケージ：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（`ppe-nss` ブランチ）、フィードとして固定。
-- カーネル：Linux 6.18.64。外部ツールチェイン：公式 OpenWrt GCC 15.3.0 / musl 1.2.6。
-- ツールチェイン SHA256：`a6f38ed33de9b4aed2eaea36ceabb7e7f6636007e2926dd4f682c1c986382c6a`。
+- OpenWrt main (SNAPSHOT)：`openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab`（Linux `6.18.68`、`LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`）。
+- 旧ベース（保持）：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`（ブランチ `ckb01-nss-main-20261202`、Linux `6.18.64`）。
+- 新マージブランチ：`baiyunquan/openwrt@23b36166071124589163fd67d1c1e465484b1db4`（ブランチ `ckb01-nss-main-20261222`、マージコミット `a91f1b983b`）。
+- NSS パッケージフィード：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（固定 SHA）。
+- `mac80211`：`PKG_SOURCE_VERSION:=7.2`、`PKG_RELEASE` が `20 -> 23` に更新。`patches/nss-wifi/*` は変更不要。
+- ビルド済みツールチェイン：公式 OpenWrt snapshot GCC 15.3.0 / musl。`scripts/ckb01-toolchain.py` は同一ディレクトリの `sha256sums` を動的に参照して検証し、フォールバック値を `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1` に更新しました。
 
-## マージ判断と互換性変更
+## マージ判断と厳選 `nss-wifi-drv` 修正
 
-ソースマージでは 38 ファイルで競合が発生しました。IPQ807x ボードのインクルードでは NSS を維持し、アップストリームの PMP8074 インクルードを追加しました。IPQ60xx では NSS を維持し、削除されたローカル CPU インクルードの代わりにアップストリームの MP5496 インクルードを使用しました。ターゲット設定では、アップストリームのリダイレクトオプションと併せて NSS QCA タグオプションを維持しました。新しいメインライン CPRv4 ドライバおよびその DTS パッチが、従来のローカルレギュレータファイルを置き換えます。
+- `qca_edma` / `qca_ppe` ドライバ・ヘッダ：`ppe-nss/ppe-nss` から 6.18 互換ガード付きの統合済みファイルと `soc/qcom/` ヘッダを採用し、`openwrt/main` の 60 コミット（仮想ポート / fraglist-GRO）との曖昧な手動マージを回避しました。`65ce246be4` は既存ベース（`3cdac6febc`）に含まれています。
+- `package/base-files/files/sbin/sysupgrade`：NSS 側の `network shutdown/restart` と `main` の `ubus -S` exit-10 判定の両方を保持。
+- `target/linux/qualcommax/patches-6.18/0956-net-dsa-qca8k-support-the-qca-etype-tagging-protocol.patch`：`pending-6.18/968-01..18`（`qca-8021q`）と対になる版を維持（Linux 6.18.68 + `714-02` へ `--fuzz=0`・+4 行オフセットで適用）。
+- 厳選 cherry-pick した 2026-12 `nss-wifi-drv` 修正（7 件、適用順）：
+  1. `68d2d3c4bb`（`6696ce6e19`）：不要な port-arming work item を削除
+  2. `b73858c7c8`（`746fa751ab`）：NSS core 0 のみ駆動するよう強制
+  3. `166f42b73f`（`7a4438d592`）：`npu_cpr` 電源ドメイン経由で NPU rail を投票（`0177` の `power-domains = <&npu_cpr 0>` と一致）
+  4. `674a674284`（`1207f6c755`）：ファームウェアカウンタを conntrack に加算
+  5. `902efd1e9d`（`04c84a874c`）：ルール破棄時の最終レコードを conntrack に加算
+  6. `0c3c9b3051`（`f58a6998eb`）：VLAN ポート経由のブリッジ接続を維持
+  7. `23b3616607`（`cb5af3d440`）：ポート離脱時にブリッジルールを取り下げ
+- 明示的にスキップ：`e5654ef964`（公式 `main` の `firewall4` は `2026-11-12` `dab12e76` のため未対応。`/usr/share/nss-wifi/flowtable.sh` と `95-ckb01-nss-flowtable` を保持）および `07f3a89014`（`tag_8021q` 大規模改修）。
 
-CKB01 は現在 `ipq8074.dtsi` と `ipq8074-512m.dtsi` の両方をインクルードしています。新しいソースでは後者はメモリレイアウト断片であり、SoC 本体をインクルードしなくなったためです。新しい CPU 電源ドメイン用に `pmp8074.dtsi` を追加しました。検証済みの GPIO37 PHY リセット、LAN1 WAN / LAN2 LAN マッピング、ローカル GICv2m MSI ルート、14 スロット MHI プロファイル、DIAG 起動、ハートビート、フロントパネル LED マップはそのまま維持しています。
+## パッチ更新と重複整理
 
-履歴パッチ 0004 を削除しました。コア側がすでに libffi 3.8.0 を同梱しており、古いファイル追加パッチと競合するためです。CKB01 は引き続き通常の ath11k を使用します。今回の同期では未検証の NSS Wi-Fi オフロードは有効化していません。
-
-CKB01 では未使用の video フィードを除外しています。このフィードの Qt5/Qt6 定義は現在、未選択時でも再帰的な Kconfig 依存関係を引き起こします。無関係かつ未選択の一部の GStreamer パッケージがグラフィックライブラリの不足を警告しますが、これらはルーター構成の一部ではありません。その他のソースおよびフィードのリビジョンは各ビルドの `source-versions.txt` に記録されます。
-
-ビルダーはアップストリームの再利用可能な flavour ワークフローおよびパッケージ／署名変更を取り込みました。このデバイスフォークでは、全フリート向けのスケジュールビルドは引き続き無効にしています。CKB01 のツールチェインキャッシュ、URL、チェックサム、および設定要件をまとめて GCC 15.3.0 へ移行しました。apt インストールでは一時的な取得失敗に対してリトライを行います。
-
-## ローカルチェック
-
-- 残りの 8 つのビルダーパッチすべてが、正確なソースマージに対して `--fuzz=0` で適用されました。
-- generic backport / pending / hack および qualcommax カーネルパッチスタック全体が、チェックサム検証済みの Linux 6.18.64 アーカイブに適用されました。
-- 完全な CKB01 DTB のコンパイルが成功（35,846 バイト）。モデルは `OPPO CKB01 (SoftBank Air 5)` です。
-- 新しいツールチェインを用いて、MHI host/core/PCI/diagnostics、MHI net および WWAN control、DWC host、generic MSI IRQ オブジェクトのクロスコンパイルが成功しました。これはソース互換性チェックであり、フルファームウェアビルドや実機受け入れ試験ではありません。
-- 外部コンパイラが実行でき、AArch64 ELF を生成することを確認しました。最終 defconfig は ath11k、MHI、QMI、ModemManager、その rpcd バックエンド、および公式 LuCI プロトコル UI を保持しています。
-- actionlint は CKB01 ワークフローおよびマージ後の builder/flavour ワークフローを受理しました。シェルの構文チェックと git 空白文字チェックも通過しました。
-
-すべての FIT/initramfs/USB/preflight 検証の失敗は引き続き助言的（advisory）扱いです。純粋なコンパイルエラーのみがビルド失敗となります。利用可能な生 ITB、IMG、およびログは引き続きアップロードされる必要があります。ファームウェアビルドの成功および実機での起動・ネットワーク検証は、新しい Actions ビルドとその後の実機起動待ちです。
-
-## メインブランチの整理
-
-`master` は上記のソース／ツールチェインおよび LED の更新を取り込み、廃止された PCIe EDL およびメンテナンス実装を削除しました。通常のルーターワークフローが `master` 上の唯一の CKB01 ファームウェアビルドです。PCIe DIAG ルーティング、読み取り専用 EFS、OEM/ADB 管理、14 スロット MHI プロファイル、および GICv2m MSI ルートは維持されています。古い `ckb01-pcie-edl` ブランチには実験履歴が残されています。
+- `0001-qualcommax-add-oppo-ckb01.patch`：`Base:` を `23b36166071124589163fd67d1c1e465484b1db4` に更新し、`ipq807x.mk` / `config-default` の行番号を調整。
+- `0002-qualcommax-enable-ckb01-ath11k.patch`：`ipq807x.mk` の行番号を調整。
+- `0003-qualcommax-ckb01-sdx55.patch`（`950`）および `0006-qualcommax-ckb01-mhi-diagnostics.patch`（`951`）：Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` に対して `--fuzz=0`・オフセット 0 で再生成（`6.18.68` の `mhi_pdev->no_m3 = info->no_m3;` に対応）。
+- `0011-nss-wifi-drv-rmnet-redir.patch`：`nss_drv.h` と `nss_flow.c` の行番号を調整（`437 -> 455`）。
+- `0012-qualcommax-ckb01-dae-socket-bpf.patch`：**重複削除**（公式 `qualcommax/config-6.18` で既定有効な `CONFIG_BLK_DEV_LOOP=y` を削除し、`BPF_STREAM_PARSER`、`NETKIT`、`NET_SOCK_MSG` のみ保持）。
+- `0005`、`0009`、`0010`、`0013`：変更なし、`--fuzz=0` で検証済み。

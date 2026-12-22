@@ -1,6 +1,6 @@
 # CKB01 NSS + PPE 加速
 
-本轮使用固定 OpenWrt `1176727b`、Linux 6.18.64、NSS feed `1f60d7e9`，参考 [Qualcommax_NSS_Builder](https://github.com/JuliusBairaktaris/Qualcommax_NSS_Builder) 的 ppe-nss 架构，不引入旧版 ECM 栈。
+本轮使用独立维护的 OpenWrt `23b36166`（合并官方 `openwrt/openwrt@4c9b8b49c4`，Linux `6.18.68`，并精选合入 7 个 2026-12 `nss-wifi-drv` 稳定性修复）、NSS feed `1f60d7e9`，不引入旧版 ECM 栈。
 
 > 2026-12-10：用户取消本轮实机部署/测速，交付范围为代码与 Actions 构建。Wi-Fi、PPE、蜂窝与代理兼容性均待实机验收。
 

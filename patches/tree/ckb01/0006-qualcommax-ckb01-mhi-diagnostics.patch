@@ -1,16 +1,7 @@
 --- /dev/null
 +++ b/target/linux/qualcommax/patches-6.18/951-ckb01-mhi-diagnostics.patch
 @@ -0,0 +1,1091 @@
-+--- a/drivers/bus/mhi/host/Makefile
-++++ b/drivers/bus/mhi/host/Makefile
-+@@ -1,5 +1,6 @@
-+ obj-$(CONFIG_MHI_BUS) += mhi.o
-+ mhi-y := init.o main.o pm.o boot.o
-++mhi-$(CONFIG_PCI_MSI) += ckb01_diag.o
-+ mhi-$(CONFIG_MHI_BUS_DEBUG) += debugfs.o
-+ 
-+ obj-$(CONFIG_MHI_BUS_PCI_GENERIC) += mhi_pci_generic.o
-+--- /dev/null
++--- a/drivers/bus/mhi/host/ckb01_diag.c
 ++++ b/drivers/bus/mhi/host/ckb01_diag.c
 +@@ -0,0 +1,381 @@
 ++// SPDX-License-Identifier: GPL-2.0
@@ -646,9 +637,18 @@
 + 	trace_mhi_gen_tre(mhi_cntrl, mhi_chan, mhi_tre);
 + 	/* increment WP */
 + 	mhi_add_ring_element(mhi_cntrl, tre_ring);
++--- a/drivers/bus/mhi/host/Makefile
+++++ b/drivers/bus/mhi/host/Makefile
++@@ -1,5 +1,6 @@
++ obj-$(CONFIG_MHI_BUS) += mhi.o
++ mhi-y := init.o main.o pm.o boot.o
+++mhi-$(CONFIG_PCI_MSI) += ckb01_diag.o
++ mhi-$(CONFIG_MHI_BUS_DEBUG) += debugfs.o
++ 
++ obj-$(CONFIG_MHI_BUS_PCI_GENERIC) += mhi_pci_generic.o
 +--- a/drivers/bus/mhi/host/pci_generic.c
 ++++ b/drivers/bus/mhi/host/pci_generic.c
-+@@ -1108,11 +1108,20 @@
++@@ -1169,11 +1169,20 @@
 + 	struct pci_dev *pdev = to_pci_dev(mhi_cntrl->cntrl_dev);
 + 	struct mhi_pci_device *mhi_pdev = pci_get_drvdata(pdev);
 + 	unsigned long flags;
@@ -669,7 +669,7 @@
 + 	timer_delete(&mhi_pdev->health_check_timer);
 + 	ret = pci_read_config_word(pdev, PCI_VENDOR_ID, &vendor);
 + 	if (!ret && vendor != 0xffff && vendor != 0)
-+@@ -1120,7 +1129,7 @@
++@@ -1181,7 +1190,7 @@
 + 	dev_err(&pdev->dev,
 + 		"CKB01 first fault: %s uptime_ms=%u pci_rc=%d vendor=%04x link=%04x pm=%x ee=%u state=%u M0=%u M2=%u M3=%u; MMIO skipped, automatic reset inhibited\n",
 + 		reason, jiffies_to_msecs(jiffies), ret, vendor, link,
@@ -678,7 +678,7 @@
 + 		READ_ONCE(mhi_cntrl->dev_state), mhi_cntrl->M0,
 + 		mhi_cntrl->M2, mhi_cntrl->M3);
 + 	if (mhi_cntrl->mhi_ctxt) {
-+@@ -1155,10 +1164,6 @@
++@@ -1216,10 +1225,6 @@
 + 			}
 + 		}
 + 	}
@@ -691,7 +691,7 @@
 + 
 +--- a/drivers/bus/mhi/host/pm.c
 ++++ b/drivers/bus/mhi/host/pm.c
-+@@ -1251,6 +1251,7 @@
++@@ -1243,6 +1243,7 @@
 + 	enum mhi_pm_state cur_state, transition_state;
 + 	struct device *dev = &mhi_cntrl->mhi_dev->dev;
 + 
@@ -780,7 +780,7 @@
 + 	/* MHI core does not update skb->len, do it before forward */
 + 	skb_put(skb, mhi_result->bytes_xferd);
 + 	wwan_port_rx(port, skb);
-+--- /dev/null
++--- a/drivers/pci/controller/dwc/pcie-ckb01-msi.h
 ++++ b/drivers/pci/controller/dwc/pcie-ckb01-msi.h
 +@@ -0,0 +1,183 @@
 ++/* SPDX-License-Identifier: GPL-2.0 */
@@ -966,6 +966,19 @@
 ++			 "CKB01-MHI ts_ns=%llu stage=dw_dispatch hwirq=%lu linux_irq=%u status=%#x rc=%d\n",
 ++			 ktime_get_ns(), hw, irq_find_mapping(pp->irq_domain, hw), status, rc);
 ++}
++--- a/drivers/pci/controller/dwc/pcie-designware.h
+++++ b/drivers/pci/controller/dwc/pcie-designware.h
++@@ -410,7 +410,10 @@
++ 	void (*pme_turn_off)(struct dw_pcie_rp *pp);
++ };
++ 
+++struct dw_ckb01_msi;
+++
++ struct dw_pcie_rp {
+++	struct dw_ckb01_msi *ckb01_msi;
++ 	bool			has_msi_ctrl:1;
++ 	bool			cfg0_io_shared:1;
++ 	u64			cfg0_base;
 +--- a/drivers/pci/controller/dwc/pcie-designware-host.c
 ++++ b/drivers/pci/controller/dwc/pcie-designware-host.c
 +@@ -21,6 +21,7 @@
@@ -1028,28 +1041,15 @@
 + 	for (ctrl = 0; ctrl < MAX_MSI_CTRLS; ctrl++) {
 + 		if (pp->msi_irq[ctrl] > 0)
 + 			irq_set_chained_handler_and_data(pp->msi_irq[ctrl], NULL, NULL);
-+@@ -312,6 +330,8 @@
-+ 	u64 *msi_vaddr = NULL;
++@@ -313,6 +331,8 @@
 + 	int ret;
 + 	u32 ctrl, num_ctrls;
-++
-++	dw_ckb01_init(pp);
 + 
+++	dw_ckb01_init(pp);
+++
 + 	for (ctrl = 0; ctrl < MAX_MSI_CTRLS; ctrl++)
 + 		pp->irq_mask[ctrl] = ~0;
-+--- a/drivers/pci/controller/dwc/pcie-designware.h
-++++ b/drivers/pci/controller/dwc/pcie-designware.h
-+@@ -409,7 +409,10 @@
-+ 	void (*pme_turn_off)(struct dw_pcie_rp *pp);
-+ };
 + 
-++struct dw_ckb01_msi;
-++
-+ struct dw_pcie_rp {
-++	struct dw_ckb01_msi *ckb01_msi;
-+ 	bool			has_msi_ctrl:1;
-+ 	bool			cfg0_io_shared:1;
-+ 	u64			cfg0_base;
 +--- a/include/linux/mhi.h
 ++++ b/include/linux/mhi.h
 +@@ -19,6 +19,7 @@

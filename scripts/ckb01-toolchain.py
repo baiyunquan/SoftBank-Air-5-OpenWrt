@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -25,7 +26,7 @@ DEFAULT_TOOLCHAIN_URL = (
     "openwrt-toolchain-qualcommax-ipq807x_gcc-15.3.0_musl.Linux-x86_64.tar.zst"
 )
 
-DEFAULT_TOOLCHAIN_SHA256 = "a6f38ed33de9b4aed2eaea36ceabb7e7f6636007e2926dd4f682c1c986382c6a"
+DEFAULT_TOOLCHAIN_SHA256 = "fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1"
 
 DEFAULT_DEST_DIR = "toolchain-prebuilt"
 
@@ -71,6 +72,48 @@ def find_toolchain_root(search_dir: Path | str) -> Path | None:
     return None
 
 
+def parse_sha256sums(text: str, filename: str) -> str | None:
+    """Extract the expected lowercase SHA-256 hex digest for filename from sha256sums text."""
+    target = Path(filename).name
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        digest, name = parts[0].strip().lower(), parts[1].strip()
+        if name.startswith("*"):
+            name = name[1:]
+        if name.startswith("./"):
+            name = name[2:]
+        if (name == filename or Path(name).name == target) and len(digest) == 64:
+            if all(ch in "0123456789abcdef" for ch in digest):
+                return digest
+    return None
+
+
+def fetch_expected_sha256(url: str, timeout: int = 15) -> str | None:
+    """Fetch sibling sha256sums beside url and return the expected digest if available."""
+    parsed = urllib.parse.urlparse(url)
+    filename = Path(parsed.path).name
+    if not filename:
+        return None
+    sums_path = parsed.path.rsplit("/", 1)[0] + "/sha256sums" if "/" in parsed.path else "/sha256sums"
+    sums_url = urllib.parse.urlunparse(parsed._replace(path=sums_path, query="", fragment=""))
+    req = urllib.request.Request(
+        sums_url,
+        headers={"User-Agent": "OpenWrt-CKB01-Toolchain-Downloader"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        print(f"[toolchain] Warning: failed to fetch {sums_url}: {exc}", file=sys.stderr)
+        return None
+    return parse_sha256sums(text, filename)
+
+
 def download_and_extract(
     url: str = DEFAULT_TOOLCHAIN_URL,
     dest_dir: Path | str = DEFAULT_DEST_DIR,
@@ -98,10 +141,15 @@ def download_and_extract(
         shutil.copyfileobj(resp, out_file)
 
     if url == DEFAULT_TOOLCHAIN_URL:
+        live_expected = fetch_expected_sha256(url)
+        expected = live_expected or DEFAULT_TOOLCHAIN_SHA256
+        source = "live sha256sums" if live_expected else "pinned fallback"
+        if verbose:
+            print(f"[toolchain] Verifying SHA256 against {source}: {expected}", file=sys.stderr)
         digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
-        if digest != DEFAULT_TOOLCHAIN_SHA256:
+        if digest != expected:
             archive_path.unlink(missing_ok=True)
-            raise RuntimeError(f"Toolchain SHA256 mismatch: {digest}")
+            raise RuntimeError(f"Toolchain SHA256 mismatch ({source}): got {digest}, expected {expected}")
 
     if verbose:
         print(f"[toolchain] Unpacking {archive_path.name} with tar --zstd ...", file=sys.stderr)

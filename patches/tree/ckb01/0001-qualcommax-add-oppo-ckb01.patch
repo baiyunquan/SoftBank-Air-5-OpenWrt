@@ -1,6 +1,6 @@
 Subject: [PATCH] qualcommax: add OPPO CKB01 USB initramfs bring-up
 
-Base: baiyunquan/openwrt 1176727b99d22dfca5ac3700c057e32948757673
+Base: baiyunquan/openwrt 23b36166071124589163fd67d1c1e465484b1db4
 
 Add a RAM-only board profile with two PSGMII ports and PCIe/MHI.
 Use the hardware-verified GPIO37 PHY reset and LAN1/LAN2 port mapping.
@@ -240,7 +240,7 @@ diff --git a/target/linux/qualcommax/image/ipq807x.mk b/target/linux/qualcommax/
 index de72257..39309ce 100644
 --- a/target/linux/qualcommax/image/ipq807x.mk
 +++ b/target/linux/qualcommax/image/ipq807x.mk
-@@ -430,6 +430,21 @@ define Device/netgear_wax630
+@@ -439,6 +439,21 @@ define Device/netgear_wax630
  endef
  TARGET_DEVICES += netgear_wax630
  
@@ -278,7 +278,7 @@ diff --git a/target/linux/qualcommax/ipq807x/config-default b/target/linux/qualc
 index 66d44a56b1..397dd1ddbf 100644
 --- a/target/linux/qualcommax/ipq807x/config-default
 +++ b/target/linux/qualcommax/ipq807x/config-default
-@@ -37,3 +37,8 @@ CONFIG_SPMI=y
+@@ -36,3 +36,8 @@ CONFIG_SPMI=y
  # CONFIG_SPMI_HISI3670 is not set
  CONFIG_SPMI_MSM_PMIC_ARB=y
  # CONFIG_SPMI_PMIC_CLKDIV is not set

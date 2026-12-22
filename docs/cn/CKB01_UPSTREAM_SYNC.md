@@ -1,38 +1,38 @@
-# CKB01 上游同步 — 2026-12-02
+# CKB01 独立同步 — 2026-12-22
+
+## 独立演进说明
+
+本仓库已从 `JuliusBairaktaris/Qualcommax_NSS_Builder`（已转向 Linux 7.3）独立演进，移除本地 `upstream` 远端（GitHub 平台层 Fork 关系通过 GitHub Support 的 `Detach a fork` 原地解除，保留完整历史与 URL）。此后底层源码固定跟进官方 `openwrt/openwrt main`（SNAPSHOT，Linux 6.18.x），由 `baiyunquan/openwrt` 独立维护 NSS 叠加层。
 
 ## 源码版本
 
-- Builder 上游：`JuliusBairaktaris/Qualcommax_NSS_Builder@04d9186a`（19 个新提交），在提交 `518630c3` 中合并入现有的 `ckb01-pcie-edl` 分支。
-- NSS 源码：`JuliusBairaktaris/openwrt-ppe-nss@02e9fb482d9d664c7ac60063ef4f2f9adce8c0a2`。
-- OpenWrt main：`openwrt/openwrt@9fdf81defe107103244874a1fda6f8c7ed5070e1`（包含 NSS 源码中尚未合入的 76 个提交）。
-- 实际源码合并：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`，分支 `ckb01-nss-main-20261202`。上述两个版本均作为其父提交记录。原有的 Air 6 默认分支保持不变。
-- NSS 软件包：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（`ppe-nss` 分支），作为 feed 固定版本。
-- 内核：Linux 6.18.64。外部工具链：官方 OpenWrt GCC 15.3.0 / musl 1.2.6。
-- 工具链 SHA256：`a6f38ed33de9b4aed2eaea36ceabb7e7f6636007e2926dd4f682c1c986382c6a`。
+- OpenWrt main (SNAPSHOT)：`openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab`（Linux `6.18.68`，`LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`）。
+- 上一基线：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`（分支 `ckb01-nss-main-20261202`，Linux `6.18.64`），保留不动。
+- 新合并分支：`baiyunquan/openwrt@23b36166071124589163fd67d1c1e465484b1db4`（分支 `ckb01-nss-main-20261222`），合并提交 `a91f1b983b`。
+- NSS 软件包：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（固定 SHA）。
+- `mac80211`：`PKG_SOURCE_VERSION:=7.2`，`PKG_RELEASE` 由 `20` 升至 `23`；`patches/nss-wifi/*` 无需改写。
+- 预编译工具链：官方 OpenWrt snapshot GCC 15.3.0 / musl，`scripts/ckb01-toolchain.py` 改为优先对照同目录 `sha256sums` 动态校验（回退哈希更新为 `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1`）。
 
-## 合并决策与兼容性变更
+## 合并决策与精选 `nss-wifi-drv` 修复
 
-本次源码合并存在 38 个冲突文件。对于 IPQ807x 板级 include，保留 NSS 并添加上游的 PMP8074 include。对于 IPQ60xx，保留 NSS 并使用上游的 MP5496 include 替代已移除的本地 CPU include。在 target 配置中同时保留 NSS QCA tag 选项与上游的 redirect 选项。新的主线 CPRv4 驱动及其 DTS 补丁取代了旧的本地稳压器（regulator）文件。
+- `qca_edma` / `qca_ppe` 驱动与头文件：从 `ppe-nss/ppe-nss` 取回已完成 6.18 兼容集成（`LINUX_VERSION_CODE` 守卫）的 `qca_edma`/`qca_ppe` 与 `soc/qcom/` 头文件，避免手工拼接 `openwrt/main` 60 个虚拟端口/fraglist-GRO 重构提交带来的歧义；`qca_ppe_main.c` 与 `qca_ppe_vp.c` 已包含 `0173..0177` IPQ8074 NPU rail 与 `65ce246be4` 分流保护（原提交 `3cdac6febc` 已在基线中）。
+- `package/base-files/files/sbin/sysupgrade`：同时保留 NSS 所需的 `network shutdown/restart` 与上游 `main` 的 `ubus -S` exit-10 交接判定。
+- `target/linux/qualcommax/patches-6.18/0956-net-dsa-qca8k-support-the-qca-etype-tagging-protocol.patch`：保留与 `pending-6.18/968-01..18`（`qca-8021q`）配套的版本（在 Linux 6.18.68 + `714-02` 上以 `--fuzz=0` +4 行偏移应用）。
+- 精选合入的 7 个 2026-12 `nss-wifi-drv` 修复（按顺序）：
+  1. `68d2d3c4bb`（`6696ce6e19`）：移除冗余 port-arming work item
+  2. `b73858c7c8`（`746fa751ab`）：驱动层硬锁仅允许 NSS core 0 probe
+  3. `166f42b73f`（`7a4438d592`）：通过 `npu_cpr` 电源域对 NPU rail 投票（与 `0177` 补丁的 `power-domains = <&npu_cpr 0>` 完全匹配）
+  4. `674a674284`（`1207f6c755`）：将 NSS 固件统计回写到 conntrack
+  5. `902efd1e9d`（`04c84a874c`）：销毁规则时回写最后一段 conntrack 统计
+  6. `0c3c9b3051`（`f58a6998eb`）：保持 VLAN 端口上的桥接连接
+  7. `23b3616607`（`cb5af3d440`）：桥接端口离开时撤销过期规则
+- 显式跳过：`e5654ef964`（官方 `main` 的 `firewall4` 停在 `2026-11-12` `dab12e76`，尚未合入流表热更新；保留 `/usr/share/nss-wifi/flowtable.sh` 与 `95-ckb01-nss-flowtable`）和 `07f3a89014`（`tag_8021q` 交换机端口桥接大改）。
 
-CKB01 现在同时包含 `ipq8074.dtsi` 和 `ipq8074-512m.dtsi`：后者在新源码中是一个内存布局片段，不再包含 SoC 定义。新增 `pmp8074.dtsi` 以支持新的 CPU 电源域。保留已验证的 GPIO37 PHY 复位、LAN1 WAN / LAN2 LAN 端口映射、本地 GICv2m MSI 路由、14 槽位 MHI 配置、DIAG 启动、心跳机制以及前面板 LED 映射。
+## 补丁刷新与去重
 
-移除历史补丁 0004：核心源码已自带 libffi 3.8.0，与旧的增补文件补丁冲突。CKB01 仍使用常规 ath11k；本次同步未启用未经测试的 NSS Wi-Fi 卸载。
-
-CKB01 排除了未使用的 video feed，其 Qt5/Qt6 定义目前即使未选中也会导致递归 Kconfig 依赖问题。部分无关且未选中的 GStreamer 软件包会发出缺少图形库的警告；它们不属于路由器配置的一部分。其他源码和 feed 版本信息记录在每次构建的 `source-versions.txt` 中。
-
-Builder 采用了上游可复用的 flavour 工作流以及软件包/签名变更。在此设备 fork 中，全系列定时构建仍保持禁用。CKB01 的工具链缓存、URL、校验和以及配置预期已同步迁移至 GCC 15.3.0；apt 安装会对临时拉取失败进行重试。
-
-## 本地检查
-
-- 剩余全部 8 个 builder 补丁均以 `--fuzz=0` 无模糊地应用到精确的源码合并提交上。
-- 完整的 generic backport / pending / hack 以及 qualcommax 内核补丁栈均能应用到经过校验和验证的 Linux 6.18.64 归档源码上。
-- 完整的 CKB01 DTB 编译通过（35,846 字节）；型号为 `OPPO CKB01 (SoftBank Air 5)`。
-- 使用新工具链成功交叉编译了 MHI host/core/PCI/diagnostics、MHI net 与 WWAN control、DWC host 以及 generic MSI IRQ 目标文件。这是一项源码兼容性检查，而非完整固件构建或硬件验收。
-- 外部编译器可执行并生成 AArch64 ELF。最终 defconfig 保留了 ath11k、MHI、QMI、ModemManager、其 rpcd 后端以及官方 LuCI 协议界面。
-- actionlint 检查通过 CKB01 工作流以及合并后的 builder/flavour 工作流；shell 语法检查与 git 空白字符检查均通过。
-
-所有 FIT/initramfs/USB/preflight 校验失败仍仅作为警告（advisory）。真正的编译错误仍视为失败。可用的原始 ITB、IMG 和日志仍必须上传。完整固件构建是否成功以及实机启动/网络验证仍有待新的 Actions 构建和随后的硬件启动确认。
-
-## 主分支清理
-
-`master` 携带上述源码/工具链及 LED 更新，并移除了已废弃的 PCIe EDL 与维护实现。普通路由器工作流是 `master` 上唯一的 CKB01 固件构建工作流。PCIe DIAG 路由、只读 EFS、OEM/ADB 管理、14 槽位 MHI 配置及 GICv2m MSI 路由均予以保留。旧的 `ckb01-pcie-edl` 分支保留实验历史记录。
+- `0001-qualcommax-add-oppo-ckb01.patch`：更新 `Base:` 至 `23b36166071124589163fd67d1c1e465484b1db4`，刷新 `ipq807x.mk` 与 `config-default` 行号。
+- `0002-qualcommax-enable-ckb01-ath11k.patch`：刷新 `ipq807x.mk` 行号。
+- `0003-qualcommax-ckb01-sdx55.patch`（`950`）与 `0006-qualcommax-ckb01-mhi-diagnostics.patch`（`951`）：基于 Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` 重建至 `--fuzz=0` 零偏移（适配 `6.18.68` 新增的 `mhi_pdev->no_m3 = info->no_m3;`）。
+- `0011-nss-wifi-drv-rmnet-redir.patch`：刷新 `nss_drv.h` 与 `nss_flow.c` 行号（`437 -> 455`）。
+- `0012-qualcommax-ckb01-dae-socket-bpf.patch`：**去重**，删除已在官方 `qualcommax/config-6.18` 中内置的 `CONFIG_BLK_DEV_LOOP=y`，仅保留 `BPF_STREAM_PARSER`、`NETKIT`、`NET_SOCK_MSG`。
+- `0005`、`0009`、`0010`、`0013`：保持不变，`--fuzz=0` 通过。
