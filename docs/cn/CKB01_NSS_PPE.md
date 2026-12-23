@@ -1,6 +1,6 @@
 # CKB01 NSS + PPE 加速
 
-本轮使用独立维护的 OpenWrt `23b36166`（合并官方 `openwrt/openwrt@4c9b8b49c4`，Linux `6.18.68`，并精选合入 7 个 2026-12 `nss-wifi-drv` 稳定性修复）、NSS feed `1f60d7e9`，不引入旧版 ECM 栈。
+本轮使用独立维护的 OpenWrt `e137ec28`（合并官方 `openwrt/openwrt@4c9b8b49c4`，Linux `6.18.68`，精选合入 7 个 2026-12 `nss-wifi-drv` 稳定性修复，并完成 `652-ppp`/`653-pppoe`/`nss-wifi/912` 对 6.18.68 与 backports-7.2 的全栈补丁适配）、NSS feed `1f60d7e9`，不引入旧版 ECM 栈。
 
 > 2026-12-10：用户取消本轮实机部署/测速，交付范围为代码与 Actions 构建。Wi-Fi、PPE、蜂窝与代理兼容性均待实机验收。
 

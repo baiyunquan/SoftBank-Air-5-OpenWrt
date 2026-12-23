@@ -8,7 +8,7 @@
 
 - OpenWrt main (SNAPSHOT)：`openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab`（Linux `6.18.68`，`LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`）。
 - 上一基线：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`（分支 `ckb01-nss-main-20261202`，Linux `6.18.64`），保留不动。
-- 新合并分支：`baiyunquan/openwrt@23b36166071124589163fd67d1c1e465484b1db4`（分支 `ckb01-nss-main-20261222`），合并提交 `a91f1b983b`。
+- 新合并分支：`baiyunquan/openwrt@e137ec28497c07bbf416424a2af15dfbc9a5a9e7`（分支 `ckb01-nss-main-20261222`），合并提交 `a91f1b983b`，并在 `e137ec2849` 修复 `pending-6.18/{652-ppp,653-pppoe}` 与 `mac80211/nss-wifi/912` 对 Linux `6.18.68` / `backports-7.2` 的上下文偏移。
 - NSS 软件包：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（固定 SHA）。
 - `mac80211`：`PKG_SOURCE_VERSION:=7.2`，`PKG_RELEASE` 由 `20` 升至 `23`；`patches/nss-wifi/*` 无需改写。
 - 预编译工具链：官方 OpenWrt snapshot GCC 15.3.0 / musl，`scripts/ckb01-toolchain.py` 改为优先对照同目录 `sha256sums` 动态校验（回退哈希更新为 `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1`）。
@@ -30,7 +30,7 @@
 
 ## 补丁刷新与去重
 
-- `0001-qualcommax-add-oppo-ckb01.patch`：更新 `Base:` 至 `23b36166071124589163fd67d1c1e465484b1db4`，刷新 `ipq807x.mk` 与 `config-default` 行号。
+- `0001-qualcommax-add-oppo-ckb01.patch`：更新 `Base:` 至 `e137ec28497c07bbf416424a2af15dfbc9a5a9e7`，刷新 `ipq807x.mk` 与 `config-default` 行号。
 - `0002-qualcommax-enable-ckb01-ath11k.patch`：刷新 `ipq807x.mk` 行号。
 - `0003-qualcommax-ckb01-sdx55.patch`（`950`）与 `0006-qualcommax-ckb01-mhi-diagnostics.patch`（`951`）：基于 Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` 重建至 `--fuzz=0` 零偏移（适配 `6.18.68` 新增的 `mhi_pdev->no_m3 = info->no_m3;`）。
 - `0011-nss-wifi-drv-rmnet-redir.patch`：刷新 `nss_drv.h` 与 `nss_flow.c` 行号（`437 -> 455`）。

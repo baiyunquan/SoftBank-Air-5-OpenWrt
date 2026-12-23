@@ -1,6 +1,6 @@
 Subject: [PATCH] qualcommax: add OPPO CKB01 USB initramfs bring-up
 
-Base: baiyunquan/openwrt 23b36166071124589163fd67d1c1e465484b1db4
+Base: baiyunquan/openwrt e137ec28497c07bbf416424a2af15dfbc9a5a9e7
 
 Add a RAM-only board profile with two PSGMII ports and PCIe/MHI.
 Use the hardware-verified GPIO37 PHY reset and LAN1/LAN2 port mapping.
