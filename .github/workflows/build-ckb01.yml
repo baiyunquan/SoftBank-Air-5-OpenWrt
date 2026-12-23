@@ -55,7 +55,7 @@ concurrency:
 
 env:
   UPSTREAM_REPO: baiyunquan/openwrt
-  UPSTREAM_SHA: e137ec28497c07bbf416424a2af15dfbc9a5a9e7
+  UPSTREAM_SHA: 980082901e8f52c097d6a5c37e755010f2e46a4e
   # Independent 6.18 NSS + OpenWrt main snapshot merge provenance.
   # Includes 7 cherry-picked 2026-12 nss-wifi-drv fixes on top of 02e9fb482d;
   # qca_ppe/qca_edma synced from ppe-nss (6.18-guarded). nss-packages pinned.

@@ -8,7 +8,7 @@ This repository has decoupled from `JuliusBairaktaris/Qualcommax_NSS_Builder` (w
 
 - OpenWrt main (SNAPSHOT): `openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab` (Linux `6.18.68`, `LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`).
 - Previous base (preserved): `baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673` (branch `ckb01-nss-main-20261202`, Linux `6.18.64`).
-- New merged branch: `baiyunquan/openwrt@e137ec28497c07bbf416424a2af15dfbc9a5a9e7` (branch `ckb01-nss-main-20261222`, merge commit `a91f1b983b`, plus `e137ec2849` rebasing `pending-6.18/{652-ppp,653-pppoe}` and `mac80211/nss-wifi/912` onto Linux `6.18.68` / `backports-7.2`).
+- New merged branch: `baiyunquan/openwrt@980082901e8f52c097d6a5c37e755010f2e46a4e` (branch `ckb01-nss-main-20261222`, merge commit `a91f1b983b`, `e137ec2849` rebasing `pending-6.18/{652-ppp,653-pppoe}` and `mac80211/nss-wifi/912`, and `980082901e` dropping two `uclient` HTTP header patches superseded by `uclient-2026.12.14`).
 - NSS packages feed: `JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2` (pinned SHA).
 - `mac80211`: `PKG_SOURCE_VERSION:=7.2`, `PKG_RELEASE` bumped `20 -> 23`; `patches/nss-wifi/*` unchanged.
 - Prebuilt toolchain: official OpenWrt snapshot GCC 15.3.0 / musl. `scripts/ckb01-toolchain.py` now checks the sibling `sha256sums` file dynamically, with pinned fallback updated to `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1`.
@@ -30,7 +30,7 @@ This repository has decoupled from `JuliusBairaktaris/Qualcommax_NSS_Builder` (w
 
 ## Patch refresh and deduplication
 
-- `0001-qualcommax-add-oppo-ckb01.patch`: updated `Base:` to `e137ec28497c07bbf416424a2af15dfbc9a5a9e7`, refreshed `ipq807x.mk` and `config-default` offsets.
+- `0001-qualcommax-add-oppo-ckb01.patch`: updated `Base:` to `980082901e8f52c097d6a5c37e755010f2e46a4e`, refreshed `ipq807x.mk` and `config-default` offsets.
 - `0002-qualcommax-enable-ckb01-ath11k.patch`: refreshed `ipq807x.mk` offset.
 - `0003-qualcommax-ckb01-sdx55.patch` (`950`) and `0006-qualcommax-ckb01-mhi-diagnostics.patch` (`951`): regenerated against Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` with `--fuzz=0` and zero offset (adapted to `6.18.68`'s `mhi_pdev->no_m3 = info->no_m3;`).
 - `0011-nss-wifi-drv-rmnet-redir.patch`: refreshed `nss_drv.h` and `nss_flow.c` offsets (`437 -> 455`).

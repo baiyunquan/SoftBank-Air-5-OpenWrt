@@ -8,7 +8,7 @@
 
 - OpenWrt main (SNAPSHOT)：`openwrt/openwrt@4c9b8b49c42ae9b2dcef17f2372be1cea24548ab`（Linux `6.18.68`、`LINUX_KERNEL_HASH-6.18.68 = 9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b`）。
 - 旧ベース（保持）：`baiyunquan/openwrt@1176727b99d22dfca5ac3700c057e32948757673`（ブランチ `ckb01-nss-main-20261202`、Linux `6.18.64`）。
-- 新マージブランチ：`baiyunquan/openwrt@e137ec28497c07bbf416424a2af15dfbc9a5a9e7`（ブランチ `ckb01-nss-main-20261222`、マージコミット `a91f1b983b`、`e137ec2849` で `pending-6.18/{652-ppp,653-pppoe}` と `mac80211/nss-wifi/912` を Linux `6.18.68` / `backports-7.2` 向けに更新）。
+- 新マージブランチ：`baiyunquan/openwrt@980082901e8f52c097d6a5c37e755010f2e46a4e`（ブランチ `ckb01-nss-main-20261222`、マージコミット `a91f1b983b`、`e137ec2849` で `pending-6.18/{652-ppp,653-pppoe}` と `mac80211/nss-wifi/912` を更新、`980082901e` で `uclient-2026.12.14` に取り込み済みの旧 HTTP ヘッダーパッチ 2 件を削除）。
 - NSS パッケージフィード：`JuliusBairaktaris/nss-packages@1f60d7e9409930bbd298eae1831c5b76d21eb1d2`（固定 SHA）。
 - `mac80211`：`PKG_SOURCE_VERSION:=7.2`、`PKG_RELEASE` が `20 -> 23` に更新。`patches/nss-wifi/*` は変更不要。
 - ビルド済みツールチェイン：公式 OpenWrt snapshot GCC 15.3.0 / musl。`scripts/ckb01-toolchain.py` は同一ディレクトリの `sha256sums` を動的に参照して検証し、フォールバック値を `fc7c717bc1452da5fb757a1abbb3a8f325df133209860bc2e5f6920a664a11e1` に更新しました。
@@ -30,7 +30,7 @@
 
 ## パッチ更新と重複整理
 
-- `0001-qualcommax-add-oppo-ckb01.patch`：`Base:` を `e137ec28497c07bbf416424a2af15dfbc9a5a9e7` に更新し、`ipq807x.mk` / `config-default` の行番号を調整。
+- `0001-qualcommax-add-oppo-ckb01.patch`：`Base:` を `980082901e8f52c097d6a5c37e755010f2e46a4e` に更新し、`ipq807x.mk` / `config-default` の行番号を調整。
 - `0002-qualcommax-enable-ckb01-ath11k.patch`：`ipq807x.mk` の行番号を調整。
 - `0003-qualcommax-ckb01-sdx55.patch`（`950`）および `0006-qualcommax-ckb01-mhi-diagnostics.patch`（`951`）：Linux `6.18.68` + `backport-6.18/{908-2,908-3,935}` + `pending-6.18/{790,936}` に対して `--fuzz=0`・オフセット 0 で再生成（`6.18.68` の `mhi_pdev->no_m3 = info->no_m3;` に対応）。
 - `0011-nss-wifi-drv-rmnet-redir.patch`：`nss_drv.h` と `nss_flow.c` の行番号を調整（`437 -> 455`）。
