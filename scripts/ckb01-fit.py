@@ -155,6 +155,7 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                      "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
                      "www/luci-static/resources/view/ckb01/cell.js",
                      "www/luci-static/resources/view/ckb01/radio.js",
+                     "www/luci-static/resources/protocol/ckb01_qmi.js",
                      "etc/init.d/ckb01-radio", "etc/rc.d/S98ckb01-radio"):
             require(bool(entries.get(name)), f"modem initramfs is missing {name}")
         modem_files = Path(__file__).resolve().parents[1] / "packages/ckb01-modem/files"

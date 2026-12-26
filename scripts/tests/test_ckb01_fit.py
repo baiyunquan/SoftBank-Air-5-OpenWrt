@@ -87,6 +87,7 @@ class Ckb01FitTests(unittest.TestCase):
                            "usr/share/luci/menu.d/luci-app-ckb01-modem.json",
                            "www/luci-static/resources/view/ckb01/cell.js",
                            "www/luci-static/resources/view/ckb01/radio.js",
+                           "www/luci-static/resources/protocol/ckb01_qmi.js",
                            "etc/init.d/ckb01-radio", "etc/rc.d/S98ckb01-radio"]
             modem_paths += [f"usr/lib/{lib}.so.1" for lib in ("libqmi-glib", "libqrtr-glib", "libjson-c", "libglib-2.0", "libgio-2.0", "libgobject-2.0")]
             modem_paths += [f"lib/modules/6.18/{module}.ko" for module in ("mhi_net", "qrtr-mhi", "qrtr", "rmnet")]

@@ -120,7 +120,9 @@ jobs:
           console_status=${PIPESTATUS[0]}
           node scripts/tests/test_ckb01_radio_view.js 2>&1 | tee ../logs/preflight-radio-view.log
           radio_view_status=${PIPESTATUS[0]}
-          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 || $view_status -ne 0 || $console_status -ne 0 || $radio_view_status -ne 0 ]]; then
+          node scripts/tests/test_ckb01_qmi_protocol.js 2>&1 | tee ../logs/preflight-qmi-protocol.log
+          qmi_proto_status=${PIPESTATUS[0]}
+          if [[ $bdf_status -ne 0 || $oem_status -ne 0 || $tests_status -ne 0 || $view_status -ne 0 || $console_status -ne 0 || $radio_view_status -ne 0 || $qmi_proto_status -ne 0 ]]; then
             exit 1
           fi
 
