@@ -6,7 +6,9 @@ on:
     paths:
       - .github/workflows/build-air5-upstream.yml
       - devices/air5-upstream/**
-      - devices/oppo_ckb01/files/lib/firmware/ath11k/**
+      - devices/oppo_ckb01/firmware/**
+      - scripts/ckb01-bdf.py
+      - tools/ath11k-bdencoder
       - scripts/ckb01-fit.py
       - scripts/tests/test_ckb01_fit.py
       - scripts/ckb01-usb-image.py
@@ -20,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: 6133451ada22e002003eac092058759cc2f79495
+  AIR5_SHA: fae89fbf9e91248a43f760c9c130bd59c573a4c7
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -78,9 +80,6 @@ jobs:
             echo "OpenWrt $AIR5_SHA"
             cat feeds.conf target/linux/generic/kernel-6.18
           } | tee ../artifacts/source-versions.txt
-          # Keep the pending BDF separate from the OpenWrt source branch.
-          bdf=lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin
-          install -Dm644 "../builder/devices/oppo_ckb01/files/$bdf" "files/$bdf"
           cp ../builder/devices/air5-upstream/README.md ../artifacts/
 
       - name: Check board configuration and BDF
@@ -88,13 +87,15 @@ jobs:
         run: |
           set -o pipefail
           for key in TARGET_qualcommax_ipq807x_DEVICE_oppo_ckb01 TARGET_ROOTFS_INITRAMFS \
-              PACKAGE_ckb01-heartbeat PACKAGE_kmod-mhi-net PACKAGE_kmod-mhi-pci-generic \
+              PACKAGE_ipq-wifi-oppo_ckb01 PACKAGE_ckb01-heartbeat PACKAGE_kmod-mhi-net PACKAGE_kmod-mhi-pci-generic \
               PACKAGE_kmod-qrtr-mhi PACKAGE_kmod-mhi-wwan-ctrl PACKAGE_kmod-rmnet \
               PACKAGE_kmod-ath11k-ahb PACKAGE_ath11k-firmware-ipq8074 PACKAGE_luci \
               PACKAGE_qmi-utils LIBQMI_WITH_QRTR_GLIB LIBQMI_COLLECTION_FULL; do
             grep -Fxq "CONFIG_$key=y" openwrt/.config || echo "::warning::Missing CONFIG_$key"
           done
-          python3 builder/scripts/ckb01-bdf.py --check 2>&1 | tee logs/bdf.log || \
+          python3 builder/scripts/ckb01-bdf.py --check \
+            --output openwrt/package/firmware/ipq-wifi/src/board-oppo_ckb01.ipq8074 \
+            2>&1 | tee logs/bdf.log || \
             echo "::warning::BDF preflight failed. Check bdf.log and the final embedded board file."
 
       - name: Compile Air 5 firmware

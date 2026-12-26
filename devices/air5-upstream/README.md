@@ -5,8 +5,9 @@ is pending. Settings are lost at power-off. Do not use sysupgrade or write
 the image to internal flash.
 
 The build uses the pinned baiyunquan/openwrt air5 commit, stock OpenWrt
-packages and LuCI. The builder supplies only the existing OPPO-CKB01
-board-2.bin until a redistributable board file is available upstream.
+packages and LuCI. The ipq-wifi-oppo_ckb01 package supplies board-2.bin from the local
+OpenWrt checkout pending upstream board file inclusion. The builder
+checks the file and does not inject a rootfs override.
 Each unit must supply its own ART. No NSS extensions, custom access point
 defaults, OEM binaries, dae or automatic cellular session are included.
 
