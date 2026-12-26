@@ -15,8 +15,13 @@ import zlib
 
 
 IMAGE_NAME = "openwrt-qualcommax-ipq807x-oppo_ckb01-initramfs-uImage.itb"
-REQUIRED_FILES = (
-    "sbin/init", "sbin/netifd", "usr/sbin/dropbear", "www/cgi-bin/luci",
+BASE_FILES = ("sbin/init", "sbin/netifd", "usr/sbin/dropbear", "www/cgi-bin/luci")
+UPSTREAM_FILES = BASE_FILES + (
+    "usr/sbin/ckb01-hb", "etc/init.d/ckb01-heartbeat", "etc/rc.d/S14ckb01-heartbeat",
+    "etc/uci-defaults/98-ckb01-heartbeat", "etc/hotplug.d/firmware/11-ath11k-caldata",
+    "usr/bin/qmicli", "usr/libexec/qmi-proxy",
+)
+REQUIRED_FILES = BASE_FILES + (
     "usr/sbin/ckb01-diag", "usr/sbin/ckb01-art-backup",
     "etc/uci-defaults/99-ckb01-network",
     "usr/sbin/ckb01-leds", "lib/functions/ckb01-leds.sh",
@@ -27,12 +32,14 @@ WIRELESS_FILES = (
     "lib/functions/ckb01-wifi.sh", "etc/hotplug.d/firmware/10-ckb01-caldata",
     "etc/init.d/ckb01-caldata", "etc/rc.d/S09ckb01-caldata",
     "etc/init.d/ckb01-wifi", "etc/rc.d/S95ckb01-wifi", "usr/sbin/ckb01-wifi-setup",
+)
+RADIO_FILES = (
     "usr/sbin/iw", "usr/bin/iwinfo", "usr/sbin/hostapd",
     "lib/firmware/IPQ8074/q6_fw.mdt", "lib/firmware/IPQ8074/m3_fw.mdt",
     "lib/firmware/regulatory.db",
 )
-WIRELESS_FILES += tuple(f"lib/firmware/IPQ8074/q6_fw.b{index:02d}" for index in (0, 1, 2, 3, 4, 5, 7, 8))
-WIRELESS_FILES += tuple(f"lib/firmware/IPQ8074/m3_fw.b{index:02d}" for index in (0, 1, 2))
+RADIO_FILES += tuple(f"lib/firmware/IPQ8074/q6_fw.b{index:02d}" for index in (0, 1, 2, 3, 4, 5, 7, 8))
+RADIO_FILES += tuple(f"lib/firmware/IPQ8074/m3_fw.b{index:02d}" for index in (0, 1, 2))
 BDF_PATH = "lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin"
 BDF_SHA256 = "d53ce59c18ccc20b83f485aa7328ab1b07e837f724642da7a2bd31c574c8de16"
 OEM_PACKAGE = Path(__file__).resolve().parents[1] / "packages/ckb01-oem-tools"
@@ -110,7 +117,7 @@ def verify_oem_runtime(entries):
             "SDX55 ARMv7 ADB payload differs from provenance")
 
 
-def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=False, daede=False):
+def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=False, daede=False, upstream=False):
     compressed = path.read_bytes()
     require(bool(compressed) and compressed in kernel,
             "the supplied initramfs bytes are not embedded in the FIT kernel")
@@ -122,11 +129,19 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
         data = compressed
     entries = archive_entries(data)
     paths = set(entries)
-    for name in REQUIRED_FILES:
+    for name in (UPSTREAM_FILES if upstream else REQUIRED_FILES):
         require(name in paths, f"initramfs is missing {name}")
     modules = REQUIRED_MODULES
+    if upstream:
+        modules += ("mhi_net", "qrtr_mhi", "rmnet")
+        require(b"oppo,ckb01)" in entries["etc/hotplug.d/firmware/11-ath11k-caldata"],
+                "CKB01 caldata hotplug case missing")
+        require(not any(name in entries for name in (
+            "usr/sbin/ckb01-modemd", "usr/sbin/ckb01-oem", "usr/bin/dae",
+            "etc/init.d/nss-wifi", "etc/uci-defaults/99-ckb01-network")),
+            "unexpected downstream overlay in upstream build")
     if wireless:
-        for name in WIRELESS_FILES:
+        for name in (RADIO_FILES if upstream else WIRELESS_FILES + RADIO_FILES):
             require(bool(entries.get(name)), f"wireless initramfs is missing or has empty {name}")
         require(hashlib.sha256(entries.get(BDF_PATH, b"")).hexdigest() == BDF_SHA256,
                 "wireless initramfs BDF does not match the CKB01 OEM board data")
@@ -238,7 +253,7 @@ def elf64_section_names(raw):
     return names
 
 
-def verify_board(dtb, wireless=False, acceleration=False):
+def verify_board(dtb, wireless=False, acceleration=False, upstream=False):
     require("oppo,ckb01" in prop(dtb, "/", "compatible").split(),
             "embedded DT compatible is not oppo,ckb01")
     require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
@@ -256,7 +271,21 @@ def verify_board(dtb, wireless=False, acceleration=False):
         node = f"/leds/{name}"
         require(prop(dtb, node, "gpios", "x")[-2:] == [gpio, 0],
                 f"LED {label} must use active-high GPIO{gpio}")
-        require(prop(dtb, node, "label") == label, f"LED {name} has the wrong label")
+        if upstream:
+            color, role = label.split(":")
+            if role.startswith("signal"):
+                if role[-1].isdigit():
+                    require(prop(dtb, node, "function-enumerator", "x") == [int(role[-1])],
+                            f"LED {name} has the wrong index")
+                role = "indicator"
+            require(prop(dtb, node, "function") == role and
+                    prop(dtb, node, "color", "x") == [{"red": 1, "green": 2, "blue": 3}[color]],
+                    f"LED {name} has the wrong function or color")
+        else:
+            require(prop(dtb, node, "label") == label, f"LED {name} has the wrong label")
+    if upstream:
+        require(prop(dtb, "/soc/mdio@90000", "reset-gpios", "x")[-2:] == [37, 1],
+                "CKB01 PHY reset must be GPIO37 active low")
     frame = "/soc/interrupt-controller@b000000/v2m@0"
     try:
         require(prop(dtb, frame, "compatible") == "arm,gic-v2m-frame",
@@ -281,7 +310,8 @@ def verify_board(dtb, wireless=False, acceleration=False):
     if wireless:
         node = "/soc/wifi@c0000000"
         require(prop(dtb, node, "status") == "okay", "wireless DT is disabled")
-        require(prop(dtb, node, "qcom,ath11k-calibration-variant") == "OPPO-CKB01",
+        variant = "qcom,calibration-variant" if upstream else "qcom,ath11k-calibration-variant"
+        require(prop(dtb, node, variant) == "OPPO-CKB01",
                 "wireless DT has the wrong BDF variant")
         require(prop(dtb, node, "qcom,ath11k-fw-memory-mode", "x") == [1],
                 "wireless DT must use firmware memory mode 1")
@@ -329,9 +359,10 @@ def boot_safety(fit, kernel):
     }
 
 
-def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False, daede=False):
-    require(prop(fit, "/configurations", "default") == "config@1", "FIT default must be config@1")
-    config = "/configurations/config@1"
+def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False, daede=False, upstream=False):
+    default = "config@hk09" if upstream else "config@1"
+    require(prop(fit, "/configurations", "default") == default, f"FIT default must be {default}")
+    config = "/configurations/" + default
     kernel_node = prop(fit, config, "kernel")
     fdt_node = prop(fit, config, "fdt")
     require(kernel_node == "kernel@1" and fdt_node == "fdt@1", "unexpected stock FIT image names")
@@ -374,10 +405,11 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=F
             "FIT buffer reaches the stock reserved-memory area at 0x4a400000")
     dtb = work / "ckb01.dtb"
     dtb.write_bytes(payloads[fdt_node])
-    verify_board(dtb, wireless, acceleration)
-    paths = verify_initramfs(initramfs, kernel, wireless, modem, acceleration, daede)
+    verify_board(dtb, wireless, acceleration, upstream)
+    paths = verify_initramfs(initramfs, kernel, wireless, modem, acceleration, daede, upstream)
     return dtb, paths, {
         **boot_safety(fit, kernel),
+        "fit_default": default, "upstream": upstream, "sdx55_heartbeat": upstream or modem,
         "acceleration": {"enabled": acceleration, "core": 0 if acceleration else None,
                          "cellular_validation": "pending", "wifi_validation": "pending"},
         "board": "oppo,ckb01", "hardware_validation": "not performed",
@@ -396,7 +428,7 @@ def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=F
     }
 
 
-def package(source, initramfs, output, wireless=False, modem=False, acceleration=False, daede=False):
+def package(source, initramfs, output, wireless=False, modem=False, acceleration=False, daede=False, upstream=False):
     with tempfile.TemporaryDirectory(prefix="ckb01-package-") as temporary:
         work = Path(temporary)
         fit = work / IMAGE_NAME
@@ -409,15 +441,16 @@ def package(source, initramfs, output, wireless=False, modem=False, acceleration
         except (OSError, zlib.error, struct.error, EOFError) as error:
             safety = {'kernel_buffer_safe': False, 'error': str(error)}
         (output / 'boot-safety.json').write_text(json.dumps(safety, indent=2) + '\n')
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
-        alias = "/configurations/config@hk09"
-        if "config@hk09" not in children(fit, "/configurations"):
-            command("fdtput", "-c", fit, alias)
-        for name, value in (("description", "OpenWrt OPPO CKB01 HK09"),
-                            ("kernel", "kernel@1"), ("fdt", "fdt@1")):
-            command("fdtput", "-t", "s", fit, alias, name, value)
-        # Tree growth must preserve payload bytes and their hashes.
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
+        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede, upstream)
+        if not upstream:
+            alias = "/configurations/config@hk09"
+            if "config@hk09" not in children(fit, "/configurations"):
+                command("fdtput", "-c", fit, alias)
+            for name, value in (("description", "OpenWrt OPPO CKB01 HK09"),
+                                ("kernel", "kernel@1"), ("fdt", "fdt@1")):
+                command("fdtput", "-t", "s", fit, alias, name, value)
+            # Tree growth must preserve payload bytes and their hashes.
+            dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede, upstream)
         command("dumpimage", "-l", fit)
         (work / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")
         (work / "initramfs-files.txt").write_text("\n".join(sorted(paths)) + "\n")
@@ -443,9 +476,13 @@ def main():
     parser.add_argument("--modem", action="store_true", help="require native MHI QMI/QRTR tools and dependencies")
     parser.add_argument("--acceleration", action="store_true", help="require CKB01 NSS/PPE deployment contents")
     parser.add_argument("--daede", action="store_true", help="verify the actual preinstalled dae payload")
+    parser.add_argument("--upstream", action="store_true",
+                        help="check native HK09 FIT and stock OpenWrt userspace without rewriting the FIT")
     args = parser.parse_args()
+    if args.upstream and (args.modem or args.acceleration or args.daede):
+        parser.error("--upstream cannot use downstream overlay options")
     try:
-        package(args.fit, args.initramfs, args.output, args.wireless, args.modem, args.acceleration, args.daede)
+        package(args.fit, args.initramfs, args.output, args.wireless or args.upstream, args.modem, args.acceleration, args.daede, args.upstream)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"CKB01 FIT validation failed: {error}\n")
 

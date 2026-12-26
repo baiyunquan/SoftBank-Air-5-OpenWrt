@@ -62,7 +62,7 @@ class Ckb01FitTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.work = Path(self.temporary.name)
 
-    def make_fit(self, *, board="oppo,ckb01", missing_module=False,
+    def make_fit(self, *, upstream=False, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
                  wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False, daede=False):
@@ -162,6 +162,14 @@ class Ckb01FitTests(unittest.TestCase):
             payloads[integration.STAMP] = json.dumps({'status':'installed','files':{name:hashlib.sha256(data).hexdigest() for name,data in payloads.items()}}).encode()
             paths += list(payloads) + ['lib/modules/6.18/'+name+'.ko' for name in ('cls_bpf','act_bpf','veth')]
             contents.update(payloads)
+        if upstream:
+            paths = [path for path in paths if "ckb01" not in path]
+            hotplug = "etc/hotplug.d/firmware/11-ath11k-caldata"
+            paths += [hotplug, "usr/sbin/ckb01-hb", "etc/init.d/ckb01-heartbeat",
+                      "etc/rc.d/S14ckb01-heartbeat", "etc/uci-defaults/98-ckb01-heartbeat",
+                      "usr/bin/qmicli", "usr/libexec/qmi-proxy", "lib/modules/6.18/mhi_net.ko",
+                      "lib/modules/6.18/qrtr-mhi.ko", "lib/modules/6.18/rmnet.ko"]
+            contents[hotplug] = b"oppo,ckb01)\n"
         archive = cpio(paths, contents)
         if compressed_initramfs:
             archive = subprocess.run(["zstd", "-q", "-c"], input=archive, capture_output=True,
@@ -189,6 +197,15 @@ class Ckb01FitTests(unittest.TestCase):
         nss@40800000 { compatible = "qcom,nss"; qcom,id = <1>; status = "disabled"; };''' if acceleration and not bad_nss_memory else ''
         leds = "\n".join(f'{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
                          for name, label, pin in led_map)
+        if upstream:
+            for _, label, _ in led_map:
+                color, role = label.split(":")
+                attrs = f'color = <{["", "red", "green", "blue"].index(color)}>;'
+                if role.startswith("signal"):
+                    if role[-1].isdigit():
+                        attrs += f" function-enumerator = <{role[-1]}>;"
+                    role = "indicator"
+                leds = leds.replace(f'label = "{label}";', f'{attrs} function = "{role}";')
         (self.work / "board.dts").write_text(f'''/dts-v1/;
 / {{
     model = "OPPO CKB01 (SoftBank Air 5)";
@@ -218,9 +235,10 @@ class Ckb01FitTests(unittest.TestCase):
             compatible = "qcom,ipq8074-wifi"; reg = <0xc000000 0x2000000>;
             status = "{'okay' if wireless else 'disabled'}";
             qcom,ath11k-fw-memory-mode = <1>;
-            qcom,ath11k-calibration-variant = "OPPO-CKB01";
+            {"qcom,calibration-variant" if upstream else "qcom,ath11k-calibration-variant"} = "OPPO-CKB01";
         }};
         mdio@90000 {{
+            reset-gpios = <&tlmm 37 1>;
             reg = <0x90000 0x64>;
             #address-cells = <1>; #size-cells = <0>;
             ethernet-phy-package@8 {{
@@ -263,17 +281,33 @@ class Ckb01FitTests(unittest.TestCase):
     };
 };
 ''')
+        if upstream:
+            its = self.work / "image.its"
+            its.write_text(its.read_text().replace("config@1", "config@hk09"))
         self.source = self.work / "source.itb"
         subprocess.run(["mkimage", "-f", str(self.work / "image.its"), str(self.source)],
                        cwd=self.work, check=True, capture_output=True)
 
-    def package(self, wireless=False, modem=False, acceleration=False):
+    def package(self, wireless=False, modem=False, acceleration=False, upstream=False):
         return subprocess.run([sys.executable, str(PACKAGER), str(self.source),
                                "--initramfs", str(self.initramfs), "--output", str(self.work / "out"),
+                               *(["--upstream"] if upstream else []),
                                *(["--wireless"] if wireless else []),
                                *(["--modem"] if modem else []),
                                *(["--acceleration"] if acceleration else [])],
                               text=True, capture_output=True)
+
+    def test_upstream_hk09_unchanged(self):
+        self.make_fit(upstream=True, wireless=True, compressed_initramfs=True)
+        result = self.package(upstream=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.source.read_bytes(), (self.work / "out/uimage-initramfs.itb").read_bytes())
+
+    def test_upstream_checks_mhi(self):
+        self.make_fit(upstream=True, wireless=True, missing_module=True)
+        result = self.package(upstream=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mhi_wwan_ctrl", result.stderr)
 
     def test_compact_bootstrap_contract_and_identity(self):
         spec = importlib.util.spec_from_file_location("fit_validation", PACKAGER)

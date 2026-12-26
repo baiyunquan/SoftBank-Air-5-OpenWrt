@@ -1,0 +1,157 @@
+name: Build Air 5 on OpenWrt main
+
+on:
+  push:
+    branches: [openwrt-official-submission]
+    paths:
+      - .github/workflows/build-air5-upstream.yml
+      - devices/air5-upstream/**
+      - devices/oppo_ckb01/files/lib/firmware/ath11k/**
+      - scripts/ckb01-fit.py
+      - scripts/tests/test_ckb01_fit.py
+      - scripts/ckb01-usb-image.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: air5-upstream-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AIR5_SHA: 6133451ada22e002003eac092058759cc2f79495
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  firmware:
+    name: CKB01 upstream USB initramfs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: builder
+          persist-credentials: false
+
+      - name: Check out OpenWrt air5
+        uses: actions/checkout@v7
+        with:
+          repository: baiyunquan/openwrt
+          ref: ${{ env.AIR5_SHA }}
+          path: openwrt
+          persist-credentials: false
+
+      - name: Install OpenWrt build dependencies
+        run: |
+          mkdir -p logs artifacts
+          sudo apt-get update || true
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            build-essential bison flex gawk gettext git glibc-source libncurses-dev \
+            libssl-dev python3 rsync swig unzip wget zlib1g-dev zstd u-boot-tools \
+            device-tree-compiler cpio file bsdextrautils dosfstools mtools fdisk \
+            e2fsprogs clang lld cmake pkg-config
+          df -h .
+
+      - name: Restore upstream downloads
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: openwrt/dl
+          key: air5-main-dl-${{ runner.os }}-${{ env.AIR5_SHA }}-${{ hashFiles('builder/devices/air5-upstream/air5.feeds') }}
+          restore-keys: |
+            air5-main-dl-${{ runner.os }}-
+
+      - name: Configure board and official feeds
+        working-directory: openwrt
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$AIR5_SHA"
+          cp ../builder/devices/air5-upstream/air5.feeds feeds.conf
+          ./scripts/feeds update -a 2>&1 | tee ../logs/feeds.log
+          ./scripts/feeds install -a 2>&1 | tee -a ../logs/feeds.log
+          cp ../builder/devices/air5-upstream/air5.config .config
+          make defconfig 2>&1 | tee ../logs/defconfig.log
+          cp .config ../logs/config.buildinfo
+          {
+            echo "Builder $GITHUB_SHA"
+            echo "OpenWrt $AIR5_SHA"
+            cat feeds.conf target/linux/generic/kernel-6.18
+          } | tee ../artifacts/source-versions.txt
+          # Keep the pending BDF separate from the OpenWrt source branch.
+          bdf=lib/firmware/ath11k/IPQ8074/hw2.0/board-2.bin
+          install -Dm644 "../builder/devices/oppo_ckb01/files/$bdf" "files/$bdf"
+          cp ../builder/devices/air5-upstream/README.md ../artifacts/
+
+      - name: Check board configuration and BDF
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          for key in TARGET_qualcommax_ipq807x_DEVICE_oppo_ckb01 TARGET_ROOTFS_INITRAMFS \
+              PACKAGE_ckb01-heartbeat PACKAGE_kmod-mhi-net PACKAGE_kmod-mhi-pci-generic \
+              PACKAGE_kmod-qrtr-mhi PACKAGE_kmod-mhi-wwan-ctrl PACKAGE_kmod-rmnet \
+              PACKAGE_kmod-ath11k-ahb PACKAGE_ath11k-firmware-ipq8074 PACKAGE_luci \
+              PACKAGE_qmi-utils LIBQMI_WITH_QRTR_GLIB LIBQMI_COLLECTION_FULL; do
+            grep -Fxq "CONFIG_$key=y" openwrt/.config || echo "::warning::Missing CONFIG_$key"
+          done
+          python3 builder/scripts/ckb01-bdf.py --check 2>&1 | tee logs/bdf.log || \
+            echo "::warning::BDF preflight failed. Check bdf.log and the final embedded board file."
+
+      - name: Compile Air 5 firmware
+        working-directory: openwrt
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" 2>&1 | tee ../logs/build.log || \
+            make -j1 V=s 2>&1 | tee -a ../logs/build.log
+
+      - name: Preserve raw FIT and check embedded initramfs
+        if: always()
+        id: verify
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts logs
+          target=openwrt/bin/targets/qualcommax/ipq807x
+          find "$target" -maxdepth 1 -type f -printf '%f %s bytes\n' | tee logs/inventory.log
+          fits=("$target"/*-oppo_ckb01-initramfs-uImage.itb)
+          test "${#fits[@]}" -eq 1 && test -s "${fits[0]}" || exit 1
+          cp "${fits[0]}" artifacts/uimage-initramfs.itb
+          mapfile -t ramdisks < <(find openwrt/build_dir/target-*/linux-qualcommax_ipq807x \
+            -type f -path '*/linux-*/usr/initramfs_inc_data' | sort)
+          printf '%s\n' "${ramdisks[@]}" >> logs/inventory.log
+          test "${#ramdisks[@]}" -eq 1
+          python3 builder/scripts/ckb01-fit.py "${fits[0]}" --upstream \
+            --initramfs "${ramdisks[0]}" --output artifacts 2>&1 | tee logs/verify.log
+          cmp "${fits[0]}" artifacts/uimage-initramfs.itb
+
+      - name: Mark unvalidated image
+        if: always() && steps.verify.outcome != 'success'
+        run: |
+          mkdir -p artifacts
+          echo 'Unvalidated build. Inspect logs before using the FIT or USB image.' | tee artifacts/UNVALIDATED-FIT.txt
+          echo '::warning::FIT verification failed. Preserving available files and using the raw ITB for USB packaging.'
+
+      - name: Create single-partition USB boot image
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          if [[ -s artifacts/uimage-initramfs.itb ]]; then
+            python3 builder/scripts/ckb01-usb-image.py artifacts/uimage-initramfs.itb \
+              --output artifacts 2>&1 | tee logs/usb.log || \
+              echo '::warning::USB packaging or verification failed. Uploading available images and logs.'
+          fi
+
+      - name: Upload available firmware and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: air5-upstream-${{ env.AIR5_SHA }}
+          path: |
+            artifacts/
+            logs/
+            openwrt/bin/targets/qualcommax/ipq807x/*itb
+            openwrt/bin/targets/qualcommax/ipq807x/*.manifest
+            openwrt/bin/targets/qualcommax/ipq807x/*.buildinfo
+            openwrt/logs/
+          if-no-files-found: warn
