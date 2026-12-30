@@ -167,7 +167,7 @@ class Ckb01FitTests(unittest.TestCase):
             paths = [path for path in paths if "ckb01" not in path]
             hotplug = "etc/hotplug.d/firmware/11-ath11k-caldata"
             hb_defaults = "etc/uci-defaults/98-ckb01-heartbeat"
-            paths += [hotplug, "usr/sbin/ckb01-hb", "etc/init.d/ckb01-heartbeat",
+            paths += [hotplug, "usr/sbin/ckb01-heartbeat", "etc/init.d/ckb01-heartbeat",
                       "etc/rc.d/S14ckb01-heartbeat", hb_defaults,
                       "usr/bin/qmicli", "usr/libexec/qmi-proxy", "lib/modules/6.18/mhi_net.ko",
                       "lib/modules/6.18/qrtr-mhi.ko", "lib/modules/6.18/rmnet.ko"]
@@ -201,7 +201,7 @@ class Ckb01FitTests(unittest.TestCase):
         nss_nodes = '''nss-common { compatible = "qcom,nss-common"; memory-region = <&nss_mem>; };
         nss@40000000 { compatible = "qcom,nss"; qcom,id = <0>; qcom,load-addr = <0x40000000>; };
         nss@40800000 { compatible = "qcom,nss"; qcom,id = <1>; status = "disabled"; };''' if acceleration and not bad_nss_memory else ''
-        leds = "\n".join(f'{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
+        leds = "\n".join(f'{"led-" if upstream else ""}{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
                          for name, label, pin in led_map)
         if upstream:
             for _, label, _ in led_map:

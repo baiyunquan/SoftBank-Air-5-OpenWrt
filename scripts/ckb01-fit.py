@@ -17,7 +17,7 @@ import zlib
 IMAGE_NAME = "openwrt-qualcommax-ipq807x-oppo_ckb01-initramfs-uImage.itb"
 BASE_FILES = ("sbin/init", "sbin/netifd", "usr/sbin/dropbear", "www/cgi-bin/luci")
 UPSTREAM_FILES = BASE_FILES + (
-    "usr/sbin/ckb01-hb", "etc/init.d/ckb01-heartbeat", "etc/rc.d/S14ckb01-heartbeat",
+    "usr/sbin/ckb01-heartbeat", "etc/init.d/ckb01-heartbeat", "etc/rc.d/S14ckb01-heartbeat",
     "etc/uci-defaults/98-ckb01-heartbeat", "etc/hotplug.d/firmware/11-ath11k-caldata",
     "usr/bin/qmicli", "usr/libexec/qmi-proxy",
 )
@@ -276,7 +276,7 @@ def verify_board(dtb, wireless=False, acceleration=False, upstream=False):
                               ("signal1-blue", "blue:signal1", 0),
                               ("signal2-blue", "blue:signal2", 19),
                               ("signal3-blue", "blue:signal3", 20), ("signal-red", "red:signal", 51)):
-        node = f"/leds/{name}"
+        node = f"/leds/led-{name}" if upstream else f"/leds/{name}"
         require(prop(dtb, node, "gpios", "x")[-2:] == [gpio, 0],
                 f"LED {label} must use active-high GPIO{gpio}")
         if upstream:

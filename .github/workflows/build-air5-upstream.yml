@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: f5695e94f4f6e989824422a2226abe7a1f61c8ee
+  AIR5_SHA: c805fba22d296a479a9cddd0b11f29540f580011
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -71,11 +71,11 @@ jobs:
           set -euo pipefail
           python3 -m unittest builder/scripts/tests/test_ckb01_fit.py 2>&1 | tee logs/fit-tests.log
           gcc -Wall -Wextra -Werror -O2 \
-            openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-hb.c \
-            -o /tmp/ckb01-hb-host-check
-          rm -f /tmp/ckb01-hb-host-check
-          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-defaults
-          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-hb.init
+            openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-heartbeat.c \
+            -o /tmp/ckb01-heartbeat-host-check
+          rm -f /tmp/ckb01-heartbeat-host-check
+          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-heartbeat.defaults
+          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-heartbeat.init
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
@@ -94,7 +94,7 @@ jobs:
               openwrt/target/linux/qualcommax/patches-6.18/0950-*.patch \
               openwrt/target/linux/qualcommax/dts/ipq8072-ckb01.dts \
               openwrt/package/network/utils/ckb01-heartbeat/Makefile \
-              openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-hb.c \
+              openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-heartbeat.c \
               openwrt/package/network/utils/ckb01-heartbeat/files/*
           } | sha256sum | awk '{print $1}')
           {
