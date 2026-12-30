@@ -171,10 +171,18 @@ class Ckb01FitTests(unittest.TestCase):
                       "etc/rc.d/S14ckb01-heartbeat", hb_defaults,
                       "usr/bin/qmicli", "usr/libexec/qmi-proxy", "lib/modules/6.18/mhi_net.ko",
                       "lib/modules/6.18/qrtr-mhi.ko", "lib/modules/6.18/rmnet.ko"]
-            contents[hotplug] = b"oppo,ckb01)\nmkdir -p\nxor(x, $1)\n"
+            contents[hotplug] = (
+                b'oppo,ckb01)\n'
+                b'caldata_extract "0:art" 0x1000 0x20000\n'
+                b'ath11k_patch_mac 02:00:00:00:00:02 0\n'
+                b'ath11k_set_macflag\n'
+            )
             contents[hb_defaults] = (
                 b"set firewall.ckb01_heartbeat.src='*'\n" if wildcard_hb_fw
-                else b"set firewall.sdx55=zone\nset firewall.ckb01_heartbeat.src='sdx55'\n"
+                else b"if [ -f /etc/config/firewall ]; then\n"
+                     b"set firewall.sdx55=zone\n"
+                     b"set firewall.ckb01_heartbeat.src='sdx55'\n"
+                     b"fi\n"
             )
         archive = cpio(paths, contents)
         if compressed_initramfs:

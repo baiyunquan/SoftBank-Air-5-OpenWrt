@@ -136,13 +136,15 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
         modules += ("mhi_net", "qrtr_mhi", "rmnet")
         caldata = entries["etc/hotplug.d/firmware/11-ath11k-caldata"]
         require(b"oppo,ckb01)" in caldata, "CKB01 caldata hotplug case missing")
-        require(b"mkdir -p" in caldata and b"xor(" in caldata,
-                "CKB01 caldata hotplug must create parent dir and use fast xor() check")
+        require(b'caldata_extract "0:art"' in caldata and
+                b"ath11k_patch_mac" in caldata and b"ath11k_set_macflag" in caldata,
+                "CKB01 caldata hotplug must extract 0:art and patch Wi-Fi MACs")
         hb_defaults = entries["etc/uci-defaults/98-ckb01-heartbeat"]
-        require(b"firewall.sdx55=zone" in hb_defaults and
+        require(b"[ -f /etc/config/firewall ]" in hb_defaults and
+                b"firewall.sdx55=zone" in hb_defaults and
                 b"firewall.ckb01_heartbeat.src='sdx55'" in hb_defaults and
                 b"firewall.ckb01_heartbeat.src='*'" not in hb_defaults,
-                "CKB01 heartbeat firewall rule must be scoped to dedicated sdx55 zone")
+                "CKB01 heartbeat firewall rule must be guarded and scoped to dedicated sdx55 zone")
         require(not any(name in entries for name in (
             "usr/sbin/ckb01-modemd", "usr/sbin/ckb01-oem", "usr/bin/dae",
             "etc/init.d/nss-wifi", "etc/uci-defaults/99-ckb01-network")),
