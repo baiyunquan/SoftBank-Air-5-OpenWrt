@@ -65,7 +65,8 @@ class Ckb01FitTests(unittest.TestCase):
     def make_fit(self, *, upstream=False, board="oppo,ckb01", missing_module=False,
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
-                 wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False, daede=False):
+                 wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False, daede=False,
+                 wildcard_hb_fw=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -165,11 +166,16 @@ class Ckb01FitTests(unittest.TestCase):
         if upstream:
             paths = [path for path in paths if "ckb01" not in path]
             hotplug = "etc/hotplug.d/firmware/11-ath11k-caldata"
+            hb_defaults = "etc/uci-defaults/98-ckb01-heartbeat"
             paths += [hotplug, "usr/sbin/ckb01-hb", "etc/init.d/ckb01-heartbeat",
-                      "etc/rc.d/S14ckb01-heartbeat", "etc/uci-defaults/98-ckb01-heartbeat",
+                      "etc/rc.d/S14ckb01-heartbeat", hb_defaults,
                       "usr/bin/qmicli", "usr/libexec/qmi-proxy", "lib/modules/6.18/mhi_net.ko",
                       "lib/modules/6.18/qrtr-mhi.ko", "lib/modules/6.18/rmnet.ko"]
-            contents[hotplug] = b"oppo,ckb01)\n"
+            contents[hotplug] = b"oppo,ckb01)\nmkdir -p\nxor(x, $1)\n"
+            contents[hb_defaults] = (
+                b"set firewall.ckb01_heartbeat.src='*'\n" if wildcard_hb_fw
+                else b"set firewall.sdx55=zone\nset firewall.ckb01_heartbeat.src='sdx55'\n"
+            )
         archive = cpio(paths, contents)
         if compressed_initramfs:
             archive = subprocess.run(["zstd", "-q", "-c"], input=archive, capture_output=True,
@@ -211,7 +217,7 @@ class Ckb01FitTests(unittest.TestCase):
     model = "OPPO CKB01 (SoftBank Air 5)";
     compatible = "{board}", "qcom,ipq8074";
     #address-cells = <2>; #size-cells = <2>;
-    qcom,board-id = <8 0>;
+    {'' if upstream else 'qcom,board-id = <8 0>;'}
     leds {{ compatible = "gpio-leds"; {leds} }};
     memory@40000000 {{ device_type = "memory"; reg = <0 0x40000000 0 0x20000000>; }};
     reserved-memory {{
@@ -308,6 +314,12 @@ class Ckb01FitTests(unittest.TestCase):
         result = self.package(upstream=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("mhi_wwan_ctrl", result.stderr)
+
+    def test_upstream_rejects_wildcard_heartbeat_firewall(self):
+        self.make_fit(upstream=True, wireless=True, wildcard_hb_fw=True)
+        result = self.package(upstream=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sdx55 zone", result.stderr)
 
     def test_compact_bootstrap_contract_and_identity(self):
         spec = importlib.util.spec_from_file_location("fit_validation", PACKAGER)

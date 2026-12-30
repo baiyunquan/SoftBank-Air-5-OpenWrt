@@ -12,37 +12,48 @@ on:
       - scripts/ckb01-fit.py
       - scripts/tests/test_ckb01_fit.py
       - scripts/ckb01-usb-image.py
+      - scripts/prune-caches.sh
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: air5-upstream-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: fae89fbf9e91248a43f760c9c130bd59c573a4c7
+  AIR5_SHA: f5695e94f4f6e989824422a2226abe7a1f61c8ee
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   firmware:
     name: CKB01 upstream USB initramfs
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v6
         with:
           path: builder
           persist-credentials: false
 
       - name: Check out OpenWrt air5
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         with:
           repository: baiyunquan/openwrt
           ref: ${{ env.AIR5_SHA }}
           path: openwrt
           persist-credentials: false
+
+      - name: Free space on the disposable hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          mkdir -p logs artifacts
+          df -h . | tee logs/disk-initial.log
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/az
+          sudo apt-get clean
+          df -h . | tee logs/disk-cleanup.log
 
       - name: Install OpenWrt build dependencies
         run: |
@@ -52,17 +63,102 @@ jobs:
             build-essential bison flex gawk gettext git glibc-source libncurses-dev \
             libssl-dev python3 rsync swig unzip wget zlib1g-dev zstd u-boot-tools \
             device-tree-compiler cpio file bsdextrautils dosfstools mtools fdisk \
-            e2fsprogs clang lld cmake pkg-config
+            e2fsprogs clang lld cmake pkg-config ccache
           df -h .
 
-      - name: Restore upstream downloads
-        uses: actions/cache@v6
+      - name: Run FIT packager and heartbeat preflight tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest builder/scripts/tests/test_ckb01_fit.py 2>&1 | tee logs/fit-tests.log
+          gcc -Wall -Wextra -Werror -O2 \
+            openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-hb.c \
+            -o /tmp/ckb01-hb-host-check
+          rm -f /tmp/ckb01-hb-host-check
+          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-defaults
+          sh -n openwrt/package/network/utils/ckb01-heartbeat/files/ckb01-hb.init
+          sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+          sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
+          sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
+
+      - name: Compute shared OpenWrt cache keys
+        run: |
+          set -euo pipefail
+          feeds_hash=$(sha256sum builder/devices/air5-upstream/air5.feeds | awk '{print $1}')
+          tc_hash=$({
+            sha256sum builder/devices/air5-upstream/air5.config builder/devices/air5-upstream/air5.feeds
+            gcc --version | head -n 1
+            echo "CONFIG_CCACHE=y"
+          } | sha256sum | cut -c1-16)
+          patch_hash=$({
+            LC_ALL=C sha256sum \
+              openwrt/target/linux/qualcommax/patches-6.18/0950-*.patch \
+              openwrt/target/linux/qualcommax/dts/ipq8072-ckb01.dts \
+              openwrt/package/network/utils/ckb01-heartbeat/Makefile \
+              openwrt/package/network/utils/ckb01-heartbeat/src/ckb01-hb.c \
+              openwrt/package/network/utils/ckb01-heartbeat/files/*
+          } | sha256sum | awk '{print $1}')
+          {
+            echo "DL_CACHE_PREFIX=air5-upstream-dl-${{ runner.os }}-"
+            echo "DL_CACHE_KEY=air5-upstream-dl-${{ runner.os }}-${AIR5_SHA}-${feeds_hash}"
+            echo "TC_CACHE_PREFIX=air5-upstream-toolchain-v1-${{ runner.os }}-"
+            echo "TC_CACHE_KEY=air5-upstream-toolchain-v1-${{ runner.os }}-${tc_hash}"
+            echo "BUILD_CACHE_PREFIX=air5-upstream-build-v1-${{ runner.os }}-"
+            echo "BUILD_CACHE_KEY=air5-upstream-build-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}"
+            echo "KERNEL_PATCH_HASH=${patch_hash}"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPRESSLEVEL=6"
+          } >> "$GITHUB_ENV"
+
+      - name: Prune outdated OpenWrt caches at startup
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          bash builder/scripts/prune-caches.sh startup \
+            "$DL_CACHE_PREFIX" "$TC_CACHE_PREFIX" "$BUILD_CACHE_PREFIX" \
+            2>&1 | tee logs/cache-prune-startup.log
+
+      - name: Restore shared upstream downloads
+        id: restore_dl
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         continue-on-error: true
         with:
           path: openwrt/dl
-          key: air5-main-dl-${{ runner.os }}-${{ env.AIR5_SHA }}-${{ hashFiles('builder/devices/air5-upstream/air5.feeds') }}
+          key: ${{ env.DL_CACHE_KEY }}
           restore-keys: |
-            air5-main-dl-${{ runner.os }}-
+            ${{ env.DL_CACHE_PREFIX }}
+
+      - name: Restore shared OpenWrt host tools and toolchain
+        id: restore_toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        continue-on-error: true
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+            openwrt/build_dir/host
+            openwrt/build_dir/hostpkg
+          key: ${{ env.TC_CACHE_KEY }}
+          restore-keys: |
+            ${{ env.TC_CACHE_PREFIX }}
+
+      - name: Restore shared OpenWrt ccache and build intermediates
+        id: restore_build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        continue-on-error: true
+        with:
+          path: |
+            openwrt/.ccache
+            openwrt/staging_dir/target-*
+            openwrt/build_dir/target-*
+            openwrt/build_dir/.air5-kernel-patch-hash
+            openwrt/bin/packages
+          key: ${{ env.BUILD_CACHE_KEY }}
+          restore-keys: |
+            ${{ env.BUILD_CACHE_PREFIX }}
 
       - name: Configure board and official feeds
         working-directory: openwrt
@@ -73,6 +169,11 @@ jobs:
           ./scripts/feeds update -a 2>&1 | tee ../logs/feeds.log
           ./scripts/feeds install -a 2>&1 | tee -a ../logs/feeds.log
           cp ../builder/devices/air5-upstream/air5.config .config
+          printf '%s\n' \
+            '' \
+            'CONFIG_DEVEL=y' \
+            'CONFIG_CCACHE=y' \
+            'CONFIG_AUTOREMOVE=y' >> .config
           make defconfig 2>&1 | tee ../logs/defconfig.log
           cp .config ../logs/config.buildinfo
           {
@@ -82,11 +183,49 @@ jobs:
           } | tee ../artifacts/source-versions.txt
           cp ../builder/devices/air5-upstream/README.md ../artifacts/
 
+      - name: Sync restored toolchain stamps and invalidate stale kernel intermediates
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.restore_toolchain.outputs.cache-hit }}" == "true" ]] && \
+             [[ -x openwrt/staging_dir/host/bin/ccache ]] && \
+             compgen -G "openwrt/staging_dir/host/stamp/.tools_compile_*" >/dev/null && \
+             compgen -G "openwrt/staging_dir/toolchain-*/stamp/.toolchain_compile" >/dev/null && \
+             compgen -G "openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed" >/dev/null; then
+            echo "Exact OpenWrt toolchain cache hit; refreshing tools and toolchain stamps."
+            touch openwrt/staging_dir/host/.prepared \
+                  openwrt/staging_dir/host/stamp/.tools_compile_* \
+                  openwrt/staging_dir/toolchain-*/info.mk \
+                  openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed \
+                  openwrt/staging_dir/toolchain-*/stamp/.toolchain_compile
+            for prep in openwrt/staging_dir/target-*/.prepared; do
+              [[ -e "$prep" ]] && touch "$prep"
+            done
+          else
+            echo "Toolchain cache miss or incomplete; OpenWrt will build tools and toolchain cleanly."
+          fi
+
+          prev_patch_hash=$(cat openwrt/build_dir/.air5-kernel-patch-hash 2>/dev/null || true)
+          if [[ "$prev_patch_hash" != "$KERNEL_PATCH_HASH" ]]; then
+            echo "Kernel/CKB01 inputs changed (${prev_patch_hash:-none} -> $KERNEL_PATCH_HASH); cleaning cached kernel and heartbeat intermediates."
+            rm -rf openwrt/build_dir/target-*/linux-qualcommax_ipq807x \
+                   openwrt/build_dir/target-*/ckb01-heartbeat* \
+                   openwrt/staging_dir/target-*/stamp/.target_compile \
+                   openwrt/staging_dir/target-*/stamp/.target_install
+          else
+            echo "Kernel/CKB01 inputs unchanged ($KERNEL_PATCH_HASH); keeping cached intermediates."
+          fi
+          rm -rf openwrt/build_dir/target-*/root-*
+
+          if [[ -x openwrt/staging_dir/host/bin/ccache ]]; then
+            CCACHE_DIR="$PWD/openwrt/.ccache" openwrt/staging_dir/host/bin/ccache -M "$CCACHE_MAXSIZE" -z
+            CCACHE_DIR="$PWD/openwrt/.ccache" openwrt/staging_dir/host/bin/ccache -s | tee logs/ccache-before.log
+          fi
+
       - name: Check board configuration and BDF
         continue-on-error: true
         run: |
           set -o pipefail
-          for key in TARGET_qualcommax_ipq807x_DEVICE_oppo_ckb01 TARGET_ROOTFS_INITRAMFS \
+          for key in AUTOREMOVE CCACHE TARGET_qualcommax_ipq807x_DEVICE_oppo_ckb01 TARGET_ROOTFS_INITRAMFS \
               PACKAGE_ipq-wifi-oppo_ckb01 PACKAGE_ckb01-heartbeat PACKAGE_kmod-mhi-net PACKAGE_kmod-mhi-pci-generic \
               PACKAGE_kmod-qrtr-mhi PACKAGE_kmod-mhi-wwan-ctrl PACKAGE_kmod-rmnet \
               PACKAGE_kmod-ath11k-ahb PACKAGE_ath11k-firmware-ipq8074 PACKAGE_luci \
@@ -99,11 +238,23 @@ jobs:
             echo "::warning::BDF preflight failed. Check bdf.log and the final embedded board file."
 
       - name: Compile Air 5 firmware
+        id: firmware_build
         working-directory: openwrt
         run: |
           set -euo pipefail
           make -j"$(nproc)" 2>&1 | tee ../logs/build.log || \
             make -j1 V=s 2>&1 | tee -a ../logs/build.log
+
+      - name: Record remaining space and ccache statistics
+        if: always()
+        continue-on-error: true
+        run: |
+          df -h . /tmp | tee logs/disk-after.log
+          du -sh openwrt/{build_dir,staging_dir,dl,bin,.ccache} 2>/dev/null | tee -a logs/disk-after.log
+          if [[ -x openwrt/staging_dir/host/bin/ccache ]]; then
+            CCACHE_DIR="$PWD/openwrt/.ccache" openwrt/staging_dir/host/bin/ccache -c
+            CCACHE_DIR="$PWD/openwrt/.ccache" openwrt/staging_dir/host/bin/ccache -s | tee logs/ccache.log
+          fi
 
       - name: Preserve raw FIT and check embedded initramfs
         if: always()
@@ -113,6 +264,10 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts logs
           target=openwrt/bin/targets/qualcommax/ipq807x
+          if [[ ! -d "$target" ]]; then
+            echo "No image directory produced" | tee logs/inventory.log
+            exit 1
+          fi
           find "$target" -maxdepth 1 -type f -printf '%f %s bytes\n' | tee logs/inventory.log
           fits=("$target"/*-oppo_ckb01-initramfs-uImage.itb)
           test "${#fits[@]}" -eq 1 && test -s "${fits[0]}" || exit 1
@@ -129,6 +284,13 @@ jobs:
         if: always() && steps.verify.outcome != 'success'
         run: |
           mkdir -p artifacts
+          for raw in openwrt/bin/targets/qualcommax/ipq807x/*-oppo_ckb01-initramfs-uImage.itb; do
+            if [[ -s "$raw" ]]; then cp "$raw" artifacts/uimage-initramfs.itb; break; fi
+          done
+          if [[ ! -s artifacts/uimage-initramfs.itb ]]; then
+            echo "::warning::No ITB available. Build step was ${{ steps.firmware_build.outcome }}. Uploading logs."
+            exit 0
+          fi
           echo 'Unvalidated build. Inspect logs before using the FIT or USB image.' | tee artifacts/UNVALIDATED-FIT.txt
           echo '::warning::FIT verification failed. Preserving available files and using the raw ITB for USB packaging.'
 
@@ -156,3 +318,82 @@ jobs:
             openwrt/bin/targets/qualcommax/ipq807x/*.buildinfo
             openwrt/logs/
           if-no-files-found: warn
+
+      - name: Prepare OpenWrt build intermediates for caching
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p openwrt/build_dir openwrt/.ccache
+          if [[ "${{ steps.firmware_build.outcome }}" == "success" ]]; then
+            printf '%s\n' "$KERNEL_PATCH_HASH" > openwrt/build_dir/.air5-kernel-patch-hash
+          else
+            rm -f openwrt/build_dir/.air5-kernel-patch-hash
+          fi
+          rm -rf openwrt/build_dir/target-*/root-* \
+                 openwrt/build_dir/target-*/linux-qualcommax_ipq807x/base-files \
+                 openwrt/build_dir/target-*/linux-qualcommax_ipq807x/*-initramfs* \
+                 openwrt/build_dir/target-*/linux-qualcommax_ipq807x/linux-*/usr/initramfs_data.cpio* \
+                 openwrt/build_dir/target-*/linux-qualcommax_ipq807x/linux-*/usr/initramfs_inc_data
+
+      - name: Save shared upstream downloads cache
+        if: always() && steps.restore_dl.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: openwrt/dl
+          key: ${{ env.DL_CACHE_KEY }}
+
+      - name: Check OpenWrt toolchain readiness for caching
+        id: tc_ready
+        if: always() && steps.restore_toolchain.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          if [[ -x openwrt/staging_dir/host/bin/ccache ]] && \
+             compgen -G "openwrt/staging_dir/host/stamp/.tools_compile_*" >/dev/null && \
+             compgen -G "openwrt/staging_dir/toolchain-*/stamp/.toolchain_compile" >/dev/null && \
+             compgen -G "openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed" >/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save shared OpenWrt host tools and toolchain cache
+        if: always() && steps.restore_toolchain.outputs.cache-hit != 'true' && steps.tc_ready.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+            openwrt/build_dir/host
+            openwrt/build_dir/hostpkg
+          key: ${{ env.TC_CACHE_KEY }}
+
+      - name: Save latest OpenWrt ccache and build intermediates
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            openwrt/.ccache
+            openwrt/staging_dir/target-*
+            openwrt/build_dir/target-*
+            openwrt/build_dir/.air5-kernel-patch-hash
+            openwrt/bin/packages
+          key: ${{ env.BUILD_CACHE_KEY }}
+
+      - name: Prune superseded OpenWrt caches
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "${{ steps.restore_dl.outputs.cache-hit }}" != "true" ]]; then
+            bash builder/scripts/prune-caches.sh post-save "$DL_CACHE_PREFIX" "$DL_CACHE_KEY"
+          fi
+          if [[ "${{ steps.restore_toolchain.outputs.cache-hit }}" != "true" && "${{ steps.tc_ready.outputs.ready }}" == "true" ]]; then
+            bash builder/scripts/prune-caches.sh post-save "$TC_CACHE_PREFIX" "$TC_CACHE_KEY"
+          fi
+          bash builder/scripts/prune-caches.sh post-save "$BUILD_CACHE_PREFIX" "$BUILD_CACHE_KEY"

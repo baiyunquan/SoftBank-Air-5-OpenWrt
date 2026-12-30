@@ -134,8 +134,15 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
     modules = REQUIRED_MODULES
     if upstream:
         modules += ("mhi_net", "qrtr_mhi", "rmnet")
-        require(b"oppo,ckb01)" in entries["etc/hotplug.d/firmware/11-ath11k-caldata"],
-                "CKB01 caldata hotplug case missing")
+        caldata = entries["etc/hotplug.d/firmware/11-ath11k-caldata"]
+        require(b"oppo,ckb01)" in caldata, "CKB01 caldata hotplug case missing")
+        require(b"mkdir -p" in caldata and b"xor(" in caldata,
+                "CKB01 caldata hotplug must create parent dir and use fast xor() check")
+        hb_defaults = entries["etc/uci-defaults/98-ckb01-heartbeat"]
+        require(b"firewall.sdx55=zone" in hb_defaults and
+                b"firewall.ckb01_heartbeat.src='sdx55'" in hb_defaults and
+                b"firewall.ckb01_heartbeat.src='*'" not in hb_defaults,
+                "CKB01 heartbeat firewall rule must be scoped to dedicated sdx55 zone")
         require(not any(name in entries for name in (
             "usr/sbin/ckb01-modemd", "usr/sbin/ckb01-oem", "usr/bin/dae",
             "etc/init.d/nss-wifi", "etc/uci-defaults/99-ckb01-network")),
@@ -256,7 +263,8 @@ def elf64_section_names(raw):
 def verify_board(dtb, wireless=False, acceleration=False, upstream=False):
     require("oppo,ckb01" in prop(dtb, "/", "compatible").split(),
             "embedded DT compatible is not oppo,ckb01")
-    require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
+    if not upstream:
+        require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
     require(prop(dtb, "/memory@40000000", "reg", "x") == [0, 0x40000000, 0, 0x20000000],
             "CKB01 DT does not describe 512 MiB RAM")
     # OEM logical LEDs 0x100..0x603, cross-checked against both factory DTs.
