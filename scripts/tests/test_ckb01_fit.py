@@ -66,7 +66,7 @@ class Ckb01FitTests(unittest.TestCase):
                  oversized=False, swapped_phy=False, wireless=False, bad_bdf=False, missing_segment=False,
                  compressed_initramfs=False, modem=False, stale_bootstrap=False, dwc_msi=False, missing_diag=False,
                  wrong_status_led=False, missing_console=False, acceleration=False, missing_nss=False, bad_nss_memory=False, daede=False,
-                 wildcard_hb_fw=False):
+                 wildcard_hb_fw=False, missing_usb_vbus=False):
         paths = [name for name in REQUIRED if not (missing_module and name.endswith("mhi_wwan_ctrl.ko"))]
         contents = {}
         if wireless:
@@ -220,6 +220,27 @@ class Ckb01FitTests(unittest.TestCase):
                         attrs += f" function-enumerator = <{role[-1]}>;"
                     role = "indicator"
                 leds = leds.replace(f'label = "{label}";', f'{attrs} function = "{role}";')
+        usb_power_nodes = ""
+        if upstream and not missing_usb_vbus:
+            usb_power_nodes = '''
+    vreg_usb_5v_dcdc: regulator-usb-5v-dcdc {
+        compatible = "regulator-fixed";
+        regulator-name = "usb_5v_dcdc";
+        gpio = <&tlmm 12 0>;
+        enable-active-high;
+        regulator-boot-on;
+    };
+    vreg_usb_5v_vbus: regulator-usb-5v-vbus {
+        compatible = "regulator-fixed";
+        regulator-name = "usb_5v_vbus";
+        gpio = <&tlmm 4 0>;
+        enable-active-high;
+        vin-supply = <&vreg_usb_5v_dcdc>;
+        regulator-always-on;
+        regulator-boot-on;
+    };'''
+        uart3_pinctrl = 'blsp1_uart3_pins: blsp1-uart3-state { pins = "gpio48", "gpio49"; function = "blsp2_uart"; };' if upstream else ''
+        uart3_node = 'serial@78b1000 { pinctrl-0 = <&blsp1_uart3_pins>; pinctrl-names = "default"; status = "okay"; };' if upstream else ''
         (self.work / "board.dts").write_text(f'''/dts-v1/;
 / {{
     model = "OPPO CKB01 (SoftBank Air 5)";
@@ -227,6 +248,7 @@ class Ckb01FitTests(unittest.TestCase):
     #address-cells = <2>; #size-cells = <2>;
     {'' if upstream else 'qcom,board-id = <8 0>;'}
     leds {{ compatible = "gpio-leds"; {leds} }};
+    {usb_power_nodes}
     memory@40000000 {{ device_type = "memory"; reg = <0 0x40000000 0 0x20000000>; }};
     reserved-memory {{
         #address-cells = <2>; #size-cells = <2>; ranges;
@@ -238,7 +260,8 @@ class Ckb01FitTests(unittest.TestCase):
     soc@0 {{
         #address-cells = <1>; #size-cells = <1>; ranges;
         {nss_nodes}
-        tlmm: pinctrl@1000000 {{ reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>; }};
+        tlmm: pinctrl@1000000 {{ reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>; {uart3_pinctrl} }};
+        {uart3_node}
         interrupt-controller@b000000 {{
             #address-cells = <1>; #size-cells = <1>;
             ranges = <0 0xb00a000 0xffd>;
@@ -328,6 +351,12 @@ class Ckb01FitTests(unittest.TestCase):
         result = self.package(upstream=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sdx55 zone", result.stderr)
+
+    def test_upstream_rejects_missing_usb_vbus_chain(self):
+        self.make_fit(upstream=True, wireless=True, missing_usb_vbus=True)
+        result = self.package(upstream=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("regulator-usb-5v-dcdc", result.stderr)
 
     def test_compact_bootstrap_contract_and_identity(self):
         spec = importlib.util.spec_from_file_location("fit_validation", PACKAGER)

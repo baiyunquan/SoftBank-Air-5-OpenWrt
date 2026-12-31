@@ -296,6 +296,17 @@ def verify_board(dtb, wireless=False, acceleration=False, upstream=False):
     if upstream:
         require(prop(dtb, "/soc/mdio@90000", "reset-gpios", "x")[-2:] == [37, 1],
                 "CKB01 PHY reset must be GPIO37 active low")
+        require(prop(dtb, "/regulator-usb-5v-dcdc", "compatible") == "regulator-fixed" and
+                prop(dtb, "/regulator-usb-5v-dcdc", "gpio", "x")[-2:] == [12, 0],
+                "CKB01 rear USB 5V DC-DC must be GPIO12 active high")
+        require(prop(dtb, "/regulator-usb-5v-vbus", "compatible") == "regulator-fixed" and
+                prop(dtb, "/regulator-usb-5v-vbus", "gpio", "x")[-2:] == [4, 0] and
+                prop(dtb, "/regulator-usb-5v-vbus", "vin-supply", "x") ==
+                prop(dtb, "/regulator-usb-5v-dcdc", "phandle", "x"),
+                "CKB01 rear USB 5V VBUS must be GPIO4 active high chained to 5V DC-DC")
+        require(prop(dtb, "/soc/serial@78b1000", "status") == "okay" and
+                prop(dtb, "/soc/pinctrl@1000000/blsp1-uart3-state", "pins").split() == ["gpio48", "gpio49"],
+                "CKB01 blsp1_uart3 must be enabled with 2-wire GPIO48/49 pinctrl")
     frame = "/soc/interrupt-controller@b000000/v2m@0"
     try:
         require(prop(dtb, frame, "compatible") == "arm,gic-v2m-frame",
