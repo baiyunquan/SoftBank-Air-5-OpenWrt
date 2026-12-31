@@ -77,10 +77,10 @@ class Ckb01FitTests(unittest.TestCase):
         if modem:
             modem_paths = ["usr/sbin/ckb01-modem", "usr/bin/qmicli", "usr/libexec/qmi-proxy",
                            "lib/netifd/proto/ckb01_qmi.sh", "lib/netifd/ckb01-update",
-                           "usr/sbin/ckb01-session", "usr/sbin/ckb01-modem-wait", "usr/sbin/ckb01-mhi-debug",
+                           "usr/sbin/ckb01-session", "usr/sbin/ckb01-modem-wait",
                            "etc/init.d/ckb01-modem", "etc/rc.d/S96ckb01-modem",
+                           "usr/sbin/ckb01-heartbeat",
                            "etc/init.d/ckb01-heartbeat", "etc/rc.d/S14ckb01-heartbeat",
-                           "usr/sbin/uhttpd", "usr/share/ckb01-modem/heartbeat/index.html",
                            "etc/uci-defaults/98-ckb01-heartbeat",
                            "usr/share/ckb01-modem/mbn-sha256.json",
                            "usr/share/ckb01-modem/endpoint-evidence.json",
@@ -102,7 +102,6 @@ class Ckb01FitTests(unittest.TestCase):
             contents.update({name: b"test modem payload" for name in modem_paths})
             modem_files = PACKAGER.parents[1] / 'packages/ckb01-modem/files'
             for installed, source in [('usr/sbin/ckb01-modem-wait','ckb01-modem-wait'),
-                                      ('usr/sbin/ckb01-mhi-debug','ckb01-mhi-debug'),
                                       ('lib/netifd/proto/ckb01_qmi.sh','ckb01_qmi.sh'),
                                       ('usr/share/ckb01-modem/endpoint-evidence.json','endpoint-evidence.json'),
                                       ('etc/init.d/ckb01-console','ckb01-console-init'),
@@ -110,6 +109,10 @@ class Ckb01FitTests(unittest.TestCase):
                                       ('usr/sbin/ckb01-sms-backup','ckb01-sms-backup'),
                                       ('lib/upgrade/keep.d/ckb01-console','ckb01-console.keep')]:
                 contents[installed] = (modem_files/source).read_bytes()
+            heartbeat_files = PACKAGER.parents[1] / 'packages/ckb01-heartbeat/files'
+            for installed, source in [('etc/init.d/ckb01-heartbeat', 'ckb01-heartbeat.init'),
+                                      ('etc/uci-defaults/98-ckb01-heartbeat', 'ckb01-heartbeat.defaults')]:
+                contents[installed] = (heartbeat_files / source).read_bytes()
             if stale_bootstrap:
                 contents['usr/sbin/ckb01-modem-wait'] = b'#!/bin/sh\nifup cellular\n'
             # Keep the existing modem fixture aligned with the actual installed
@@ -187,15 +190,38 @@ class Ckb01FitTests(unittest.TestCase):
         nss_nodes = '''nss-common { compatible = "qcom,nss-common"; memory-region = <&nss_mem>; };
         nss@40000000 { compatible = "qcom,nss"; qcom,id = <0>; qcom,load-addr = <0x40000000>; };
         nss@40800000 { compatible = "qcom,nss"; qcom,id = <1>; status = "disabled"; };''' if acceleration and not bad_nss_memory else ''
-        leds = "\n".join(f'{name} {{ label = "{label}"; gpios = <&tlmm {pin} 0>; }};'
-                         for name, label, pin in led_map)
+        color_id = {"red": 1, "green": 2, "blue": 3}
+        led_nodes = []
+        for name, label, pin in led_map:
+            color, role = label.split(":")
+            extra = ""
+            if role.startswith("signal"):
+                if role[-1].isdigit():
+                    extra = f" function-enumerator = <{role[-1]}>;"
+                role = "indicator"
+            led_nodes.append(
+                f'led-{name} {{ color = <{color_id[color]}>; function = "{role}";{extra} gpios = <&tlmm {pin} 0>; }};'
+            )
+        leds = "\n".join(led_nodes)
         (self.work / "board.dts").write_text(f'''/dts-v1/;
 / {{
-    model = "OPPO CKB01 (SoftBank Air 5)";
+    model = "OPPO CKB01";
     compatible = "{board}", "qcom,ipq8074";
     #address-cells = <2>; #size-cells = <2>;
-    qcom,board-id = <8 0>;
     leds {{ compatible = "gpio-leds"; {leds} }};
+    vreg_usb_5v_dcdc: regulator-usb-5v-dcdc {{
+        compatible = "regulator-fixed";
+        regulator-name = "usb_5v_dcdc";
+        gpio = <&tlmm 12 0>;
+        enable-active-high;
+    }};
+    vreg_usb_5v_vbus: regulator-usb-5v-vbus {{
+        compatible = "regulator-fixed";
+        regulator-name = "usb_5v_vbus";
+        gpio = <&tlmm 4 0>;
+        enable-active-high;
+        vin-supply = <&vreg_usb_5v_dcdc>;
+    }};
     memory@40000000 {{ device_type = "memory"; reg = <0 0x40000000 0 0x20000000>; }};
     reserved-memory {{
         #address-cells = <2>; #size-cells = <2>; ranges;
@@ -207,7 +233,15 @@ class Ckb01FitTests(unittest.TestCase):
     soc@0 {{
         #address-cells = <1>; #size-cells = <1>; ranges;
         {nss_nodes}
-        tlmm: pinctrl@1000000 {{ reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>; }};
+        tlmm: pinctrl@1000000 {{
+            reg = <0x1000000 0x300000>; gpio-controller; #gpio-cells = <2>;
+            blsp1_uart3_pins: blsp1-uart3-state {{ pins = "gpio48", "gpio49"; }};
+        }};
+        serial@78b1000 {{
+            reg = <0x78b1000 0x1000>;
+            pinctrl-0 = <&blsp1_uart3_pins>;
+            status = "okay";
+        }};
         interrupt-controller@b000000 {{
             #address-cells = <1>; #size-cells = <1>;
             ranges = <0 0xb00a000 0xffd>;
@@ -218,11 +252,12 @@ class Ckb01FitTests(unittest.TestCase):
             compatible = "qcom,ipq8074-wifi"; reg = <0xc000000 0x2000000>;
             status = "{'okay' if wireless else 'disabled'}";
             qcom,ath11k-fw-memory-mode = <1>;
-            qcom,ath11k-calibration-variant = "OPPO-CKB01";
+            qcom,calibration-variant = "OPPO-CKB01";
         }};
         mdio@90000 {{
             reg = <0x90000 0x64>;
             #address-cells = <1>; #size-cells = <0>;
+            reset-gpios = <&tlmm 37 1>;
             ethernet-phy-package@8 {{
                 reg = <8>; #address-cells = <1>; #size-cells = <0>;
                 compatible = "qcom,qca8075-package";
@@ -258,8 +293,8 @@ class Ckb01FitTests(unittest.TestCase):
         };
     };
     configurations {
-        default = "config@1";
-        config@1 { description = "CKB01"; kernel = "kernel@1"; fdt = "fdt@1"; };
+        default = "config@hk09";
+        config@hk09 { description = "CKB01"; kernel = "kernel@1"; fdt = "fdt@1"; };
     };
 };
 ''')

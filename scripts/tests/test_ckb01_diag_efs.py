@@ -111,6 +111,11 @@ class RouteOwner(unittest.TestCase):
         self.program.write_bytes(b'changed')
         a=self.call('start');self.assertNotEqual(a.returncode,0)
         self.assertFalse((self.module/'owner').exists())
+
+    def test_both_verified_291_and_295_oem_hashes_are_listed(self):
+        text=(PKG/'files/diag-route-control.sh').read_text()
+        self.assertIn('9b97b570a7b1787c13e7438712f7911868666daab143e982ef9e1e9c1bd559d3',text)
+        self.assertIn('de9354995707222cf6e5980ac7e0bd3654531c2d2d776d0f6e3a23bf695fb0a1',text)
     def test_reused_pid_record_does_not_kill_unrelated_process(self):
         other=subprocess.Popen(['sleep','20'])
         def cleanup_other():

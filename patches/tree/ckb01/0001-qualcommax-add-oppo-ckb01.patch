@@ -1,21 +1,41 @@
-Subject: [PATCH] qualcommax: add OPPO CKB01 USB initramfs bring-up
+Subject: [PATCH] qualcommax: ipq807x: add support for OPPO CKB01
 
 Base: baiyunquan/openwrt 980082901e8f52c097d6a5c37e755010f2e46a4e
 
-Add a RAM-only board profile with two PSGMII ports and PCIe/MHI.
-Use the hardware-verified GPIO37 PHY reset and LAN1/LAN2 port mapping.
+Consolidated upstream-aligned OPPO CKB01 board support:
+- Full IPQ8072A DTS (512 MiB layout, GICv2m v2m0 PCIe0 MSI route,
+  QCA8075 PSGMII GPIO37 reset with LAN1=WAN/LAN2=LAN, ath11k
+  OPPO-CKB01 variant, 11 color/function front-panel LEDs, 3 debounced
+  GPIO keys, chained rear USB 5V DC-DC/VBUS regulators GPIO12->GPIO4,
+  and 2-wire blsp1_uart3 for BLE).
+- Native config@hk09 FIT profile with ckb01-heartbeat and ath11k.
+- Standard 01_leds, 02_network (ART SHA-256 MAC fallback), uboot-envtools,
+  and sysupgrade guard in platform.sh, plus built-in EXT4 for USB/SDX55
+  persistent root pivot.
 
+diff --git a/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq807x b/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq807x
+index d0a6a97..38fcce9 100644
+--- a/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq807x
++++ b/package/boot/uboot-tools/uboot-envtools/files/qualcommax_ipq807x
+@@ -30,6 +30,7 @@ case "$board" in
+ aliyun,ap8220|\
+ compex,wpq873|\
+ edgecore,eap102|\
++oppo,ckb01|\
+ zyxel,nbg7815|\
+ zyxel,nwa110ax|\
+ zyxel,nwa210ax)
 diff --git a/target/linux/qualcommax/dts/ipq8072-ckb01.dts b/target/linux/qualcommax/dts/ipq8072-ckb01.dts
 new file mode 100644
-index 0000000..4930994
 --- /dev/null
 +++ b/target/linux/qualcommax/dts/ipq8072-ckb01.dts
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,393 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +
 +/dts-v1/;
 +
 +#include "ipq8074.dtsi"
++#include "ipq8074-512m.dtsi"
 +#include "pmp8074.dtsi"
 +#include "ipq8074-hk-cpu.dtsi"
 +#include "ipq8074-ess.dtsi"
@@ -24,25 +44,25 @@ index 0000000..4930994
 +#include <dt-bindings/leds/common.h>
 +
 +/ {
-+	model = "OPPO CKB01 (SoftBank Air 5)";
++	model = "OPPO CKB01";
 +	compatible = "oppo,ckb01", "qcom,ipq8074";
-+	qcom,board-id = <8 0>;
 +
 +	aliases {
 +		serial0 = &blsp1_uart5;
++		serial1 = &blsp1_uart3;
 +		ethernet0 = &swport1;
 +		ethernet1 = &swport2;
 +		led-boot = &led_status_green;
++		led-failsafe = &led_status_green;
 +		led-running = &led_status_green;
-+		led-failsafe = &led_status_red;
++		led-upgrade = &led_status_green;
 +	};
 +
 +	chosen {
 +		stdout-path = "serial0:115200n8";
-+		/* Override the OEM environment's loglevel=0 during bring-up. */
-+		bootargs-append = " console=ttyMSM0,115200n8 loglevel=7";
 +	};
 +
++	/* Explicit 512 MiB memory node for stock U-Boot compatibility. */
 +	memory@40000000 {
 +		device_type = "memory";
 +		reg = <0 0x40000000 0 0x20000000>;
@@ -50,32 +70,157 @@ index 0000000..4930994
 +
 +	keys {
 +		compatible = "gpio-keys";
++		pinctrl-0 = <&button_pins>;
++		pinctrl-names = "default";
 +
-+		wps {
++		button-level {
++			label = "level";
++			linux,code = <BTN_0>;
++			gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
++			debounce-interval = <60>;
++		};
++
++		button-reset {
++			label = "reset";
++			linux,code = <KEY_RESTART>;
++			gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
++			debounce-interval = <60>;
++		};
++
++		button-wps {
 +			label = "wps";
 +			linux,code = <KEY_WPS_BUTTON>;
 +			gpios = <&tlmm 15 GPIO_ACTIVE_LOW>;
++			debounce-interval = <60>;
 +		};
 +	};
 +
 +	leds {
 +		compatible = "gpio-leds";
++		pinctrl-0 = <&led_pins>;
++		pinctrl-names = "default";
 +
-+		led_status_green: status-green {
++		led-mobile-blue {
++			color = <LED_COLOR_ID_BLUE>;
++			function = LED_FUNCTION_MOBILE;
++			gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-mobile-green {
 +			color = <LED_COLOR_ID_GREEN>;
-+			function = LED_FUNCTION_STATUS;
++			function = LED_FUNCTION_MOBILE;
 +			gpios = <&tlmm 43 GPIO_ACTIVE_HIGH>;
 +		};
 +
-+		led_status_red: status-red {
++		led-mobile-red {
 +			color = <LED_COLOR_ID_RED>;
-+			function = LED_FUNCTION_STATUS;
++			function = LED_FUNCTION_MOBILE;
 +			gpios = <&tlmm 42 GPIO_ACTIVE_HIGH>;
 +		};
++
++		led-signal-red {
++			color = <LED_COLOR_ID_RED>;
++			function = LED_FUNCTION_INDICATOR;
++			gpios = <&tlmm 51 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-signal1-blue {
++			color = <LED_COLOR_ID_BLUE>;
++			function = LED_FUNCTION_INDICATOR;
++			function-enumerator = <1>;
++			gpios = <&tlmm 0 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-signal2-blue {
++			color = <LED_COLOR_ID_BLUE>;
++			function = LED_FUNCTION_INDICATOR;
++			function-enumerator = <2>;
++			gpios = <&tlmm 19 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-signal3-blue {
++			color = <LED_COLOR_ID_BLUE>;
++			function = LED_FUNCTION_INDICATOR;
++			function-enumerator = <3>;
++			gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-sim-green {
++			color = <LED_COLOR_ID_GREEN>;
++			function = "sim";
++			gpios = <&tlmm 14 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-sim-red {
++			color = <LED_COLOR_ID_RED>;
++			function = "sim";
++			gpios = <&tlmm 11 GPIO_ACTIVE_HIGH>;
++		};
++
++		led_status_green: led-status-green {
++			color = <LED_COLOR_ID_GREEN>;
++			function = LED_FUNCTION_STATUS;
++			gpios = <&tlmm 16 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-wifi-green {
++			color = <LED_COLOR_ID_GREEN>;
++			function = LED_FUNCTION_WLAN;
++			gpios = <&tlmm 3 GPIO_ACTIVE_HIGH>;
++		};
++	};
++
++	vreg_usb_5v_dcdc: regulator-usb-5v-dcdc {
++		compatible = "regulator-fixed";
++		regulator-name = "usb_5v_dcdc";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&tlmm 12 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		pinctrl-0 = <&usb_5v_dcdc_pins>;
++		pinctrl-names = "default";
++		regulator-boot-on;
++	};
++
++	vreg_usb_5v_vbus: regulator-usb-5v-vbus {
++		compatible = "regulator-fixed";
++		regulator-name = "usb_5v_vbus";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&tlmm 4 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&vreg_usb_5v_dcdc>;
++		pinctrl-0 = <&usb_5v_vbus_pins>;
++		pinctrl-names = "default";
++		regulator-always-on;
++		regulator-boot-on;
 +	};
 +};
 +
 +&tlmm {
++	blsp1_uart3_pins: blsp1-uart3-state {
++		pins = "gpio48", "gpio49";
++		function = "blsp2_uart";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	button_pins: button-state {
++		pins = "gpio15", "gpio34", "gpio60";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-pull-up;
++	};
++
++	led_pins: led-state {
++		pins = "gpio0", "gpio3", "gpio11", "gpio14", "gpio16",
++		       "gpio18", "gpio19", "gpio20", "gpio42", "gpio43",
++		       "gpio51";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
 +	mdio_pins: mdio-state {
 +		mdc-pins {
 +			pins = "gpio68";
@@ -90,9 +235,16 @@ index 0000000..4930994
 +			drive-strength = <8>;
 +			bias-pull-up;
 +		};
++
++		reset-pins {
++			pins = "gpio37";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-pull-up;
++		};
 +	};
 +
-+	pcie0_default_state: pcie0-wake-state {
++	pcie0_wake_pins: pcie0-wake-state {
 +		pins = "gpio59";
 +		function = "pcie0_wake";
 +		drive-strength = <8>;
@@ -105,6 +257,27 @@ index 0000000..4930994
 +		output-high;
 +		line-name = "rj45-led-enable";
 +	};
++
++	usb_5v_dcdc_pins: usb-5v-dcdc-state {
++		pins = "gpio12";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	usb_5v_vbus_pins: usb-5v-vbus-state {
++		pins = "gpio4";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
++&blsp1_uart3 {
++	/* 2-wire UART reserved for the onboard EFR32BG21 BLE SoC (GPIO13 enable left inactive). */
++	pinctrl-0 = <&blsp1_uart3_pins>;
++	pinctrl-names = "default";
++	status = "okay";
 +};
 +
 +&blsp1_uart5 {
@@ -119,7 +292,7 @@ index 0000000..4930994
 +	status = "okay";
 +
 +	flash@0 {
-+		compatible = "n25q128a11", "jedec,spi-nor";
++		compatible = "jedec,spi-nor";
 +		reg = <0>;
 +		spi-max-frequency = <50000000>;
 +
@@ -134,6 +307,7 @@ index 0000000..4930994
 +	pinctrl-0 = <&mdio_pins>;
 +	pinctrl-names = "default";
 +	reset-gpios = <&tlmm 37 GPIO_ACTIVE_LOW>;
++
 +	ethernet-phy-package@8 {
 +		compatible = "qcom,qca8075-package";
 +		reg = <8>;
@@ -202,68 +376,99 @@ index 0000000..4930994
 +	status = "okay";
 +};
 +
-+/* OEM IPA MSI writes require the SoC GICv2m path, not DWC MSI capture.
-+ * Keep this override local to CKB01; the frame already exists in the SoC DTS.
-+ */
++/* Route SDX55 IPA completion interrupts through the existing GICv2m frame. */
 +&intc {
-+	ckb01_msi: v2m@0 {
++	v2m0: v2m@0 {
 +		#msi-cells = <0>;
 +	};
 +};
 +
 +&pcie0 {
 +	status = "okay";
-+	msi-parent = <&ckb01_msi>;
-+	pinctrl-0 = <&pcie0_default_state>;
++	msi-parent = <&v2m0>;
++	pinctrl-0 = <&pcie0_wake_pins>;
 +	pinctrl-names = "default";
-+	perst-gpio = <&tlmm 58 GPIO_ACTIVE_LOW>;
-+
-+	pcie@0 {
-+		modem@0,0 {
-+			reg = <0 0 0 0 0>;
-+		};
-+	};
++	perst-gpios = <&tlmm 58 GPIO_ACTIVE_LOW>;
 +};
 +
-+&qusb_phy_0 { status = "okay"; };
-+&qusb_phy_1 { status = "okay"; };
-+&ssphy_0 { status = "okay"; };
-+&ssphy_1 { status = "okay"; };
-+&usb_0 { dr_mode = "host"; status = "okay"; };
-+&usb_1 { dr_mode = "host"; status = "okay"; };
++&qusb_phy_0 {
++	status = "okay";
++};
 +
-+/* ART is exposed for investigation; no borrowed BDF/calibration is loaded. */
++&qusb_phy_1 {
++	status = "okay";
++};
++
++&ssphy_0 {
++	status = "okay";
++};
++
++&ssphy_1 {
++	status = "okay";
++};
++
++&usb_0 {
++	dr_mode = "host";
++	status = "okay";
++};
++
++&usb_1 {
++	dr_mode = "host";
++	status = "okay";
++};
++
 +&wifi {
-+	status = "disabled";
++	status = "okay";
++
++	qcom,ath11k-fw-memory-mode = <1>;
++	qcom,calibration-variant = "OPPO-CKB01";
 +};
 diff --git a/target/linux/qualcommax/image/ipq807x.mk b/target/linux/qualcommax/image/ipq807x.mk
-index de72257..39309ce 100644
+index 5d573c0..5164eba 100644
 --- a/target/linux/qualcommax/image/ipq807x.mk
 +++ b/target/linux/qualcommax/image/ipq807x.mk
-@@ -439,6 +439,21 @@ define Device/netgear_wax630
+@@ -439,6 +439,24 @@ define Device/netgear_wax630
  endef
  TARGET_DEVICES += netgear_wax630
  
 +define Device/oppo_ckb01
 +	$(call Device/FitImage)
 +	DEVICE_VENDOR := OPPO
-+	DEVICE_MODEL := CKB01 (SoftBank Air 5)
++	DEVICE_MODEL := CKB01
++	DEVICE_ALT0_VENDOR := SoftBank
++	DEVICE_ALT0_MODEL := Air Terminal 5
 +	SOC := ipq8072
-+	DEVICE_DTS_CONFIG := config@1
++	DEVICE_DTS_CONFIG := config@hk09
++	# Stock U-Boot 2016 bootipq_usb expects '@' FIT node delimiters (config@hk09).
 +	DEVICE_DTS_DELIMITER := @
-+	# USB/RAM bring-up only: no writable-flash installation image.
++	# The OEM bootloader loads an initramfs FIT from USB, not IPQ NAND.
 +	IMAGES :=
-+	DEVICE_PACKAGES := kmod-mhi-pci-generic kmod-mhi-wwan-ctrl \
-+		kmod-mhi-net kmod-qrtr-mhi \
-+		-kmod-ath11k-ahb -ath11k-firmware-ipq8074 -wpad-basic-mbedtls
++	DEVICE_PACKAGES := ckb01-heartbeat kmod-mhi-pci-generic kmod-mhi-wwan-ctrl \
++		kmod-mhi-net kmod-qrtr-mhi kmod-rmnet \
++		kmod-ath11k-ahb ath11k-firmware-ipq8074 wpad-basic-mbedtls
 +endef
 +TARGET_DEVICES += oppo_ckb01
 +
  define Device/prpl_haze
  	$(call Device/FitImage)
  	$(call Device/EmmcImage)
+diff --git a/target/linux/qualcommax/ipq807x/base-files/etc/board.d/01_leds b/target/linux/qualcommax/ipq807x/base-files/etc/board.d/01_leds
+index d68a794..f180296 100644
+--- a/target/linux/qualcommax/ipq807x/base-files/etc/board.d/01_leds
++++ b/target/linux/qualcommax/ipq807x/base-files/etc/board.d/01_leds
+@@ -45,6 +45,10 @@ netgear,wax630)
+ 	ucidef_set_led_netdev "lan1" "LAN1" "lan1:green" "lan1"
+ 	ucidef_set_led_netdev "lan2" "LAN2" "lan2:green" "lan2"
+ 	;;
++oppo,ckb01)
++	ucidef_set_led_wlan "wlan" "WLAN" "green:wlan" "phy0radio"
++	ucidef_set_led_netdev "mobile" "Mobile" "green:mobile" "mhi_hwip0"
++	;;
+ redmi,ax6)
+ 	ucidef_set_led_netdev "wan" "WAN" "blue:network" "wan"
+ 	;;
 diff --git a/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network b/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
-index de07242..5a7fb2b 100644
+index 95c7cff..f5a62d2 100644
 --- a/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
 +++ b/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
 @@ -13,6 +13,7 @@ ipq807x_setup_interfaces()
@@ -274,8 +479,69 @@ index de07242..5a7fb2b 100644
  	tcl,linkhub-hh500v|\
  	tplink,deco-x80-5g|\
  	yuncore,ax880|\
+@@ -104,6 +105,33 @@ ipq807x_setup_macs()
+ 		lan_mac=$(macaddr_add "$wan_mac" 1)
+ 		label_mac="$wan_mac"
+ 		;;
++	oppo,ckb01)
++		local art hash base
++		local ports="/proc/device-tree/soc@0/ppe@3a000000/ports"
++
++		wan_mac=$(get_mac_binary "$ports/port@1/local-mac-address" 0 2>/dev/null)
++		lan_mac=$(get_mac_binary "$ports/port@2/local-mac-address" 0 2>/dev/null)
++
++		# Stock U-Boot on IPQ8072A typically populates QCA placeholder 00:03:7f:ba:db:ad.
++		case "$wan_mac" in
++			00:00:00:00:00:00|00:03:7f:ba:db:ad|?[13579bdfBDF]:*) wan_mac="" ;;
++		esac
++		case "$lan_mac" in
++			00:00:00:00:00:00|00:03:7f:ba:db:ad|?[13579bdfBDF]:*) lan_mac="" ;;
++		esac
++		if [ -z "$wan_mac$lan_mac" ]; then
++			art=$(find_mtd_chardev "0:art")
++			[ -n "$art" ] || return
++			hash=$(sha256sum "$art") || return
++			base=$(macaddr_canonicalize "${hash:0:12}")
++			wan_mac=$(macaddr_unsetbit_mc "$(macaddr_setbit_la "$base")")
++		fi
++		[ -n "$wan_mac" ] || wan_mac=$(macaddr_add "$lan_mac" 1)
++		if [ -z "$lan_mac" ] || [ "$lan_mac" = "$wan_mac" ]; then
++			lan_mac=$(macaddr_add "$wan_mac" 1)
++		fi
++		label_mac="$wan_mac"
++		;;
+ 	tcl,linkhub-hh500v)
+ 		wan_mac=$(mtd_get_mac_binary "0:ART" 0x5e290)
+ 		lan_mac=$(mtd_get_mac_binary "0:ART" 0x5e296)
+diff --git a/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
+index 17e5105..75fd433 100644
+--- a/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
++++ b/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
+@@ -147,6 +147,11 @@ linksys_mx_pre_upgrade() {
+ }
+ 
+ platform_check_image() {
++	if [ "$(board_name)" = "oppo,ckb01" ]; then
++		echo "Replace the USB boot FIT offline. No writable IPQ firmware partition."
++		return 1
++	fi
++
+ 	return 0;
+ }
+ 
+@@ -240,6 +245,10 @@ platform_do_upgrade() {
+ 		remove_oem_ubi_volume ubifs
+ 		nand_do_upgrade "$1"
+ 		;;
++	oppo,ckb01)
++		echo "Replace the USB boot FIT offline. No writable IPQ firmware partition."
++		exit 1
++		;;
+ 	prpl,haze|\
+ 	qnap,301w)
+ 		CI_KERNPART="0:HLOS"
 diff --git a/target/linux/qualcommax/ipq807x/config-default b/target/linux/qualcommax/ipq807x/config-default
-index 66d44a56b1..397dd1ddbf 100644
+index 7eea507..ce41ed2 100644
 --- a/target/linux/qualcommax/ipq807x/config-default
 +++ b/target/linux/qualcommax/ipq807x/config-default
 @@ -36,3 +36,8 @@ CONFIG_SPMI=y
@@ -287,4 +553,3 @@ index 66d44a56b1..397dd1ddbf 100644
 +CONFIG_EXT4_FS_SECURITY=y
 +CONFIG_FS_MBCACHE=y
 +CONFIG_JBD2=y
-

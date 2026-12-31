@@ -137,10 +137,10 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
         verify_oem_runtime(entries)
         for name in ("usr/sbin/ckb01-modem", "usr/bin/qmicli", "usr/libexec/qmi-proxy",
                      "lib/netifd/proto/ckb01_qmi.sh", "lib/netifd/ckb01-update",
-                     "usr/sbin/ckb01-session", "usr/sbin/ckb01-modem-wait", "usr/sbin/ckb01-mhi-debug",
+                     "usr/sbin/ckb01-session", "usr/sbin/ckb01-modem-wait",
                      "etc/init.d/ckb01-modem", "etc/rc.d/S96ckb01-modem",
+                     "usr/sbin/ckb01-heartbeat",
                      "etc/init.d/ckb01-heartbeat", "etc/rc.d/S14ckb01-heartbeat",
-                     "usr/sbin/uhttpd", "usr/share/ckb01-modem/heartbeat/index.html",
                      "etc/uci-defaults/98-ckb01-heartbeat",
                      "usr/share/ckb01-modem/mbn-sha256.json",
                      "usr/share/ckb01-modem/endpoint-evidence.json",
@@ -160,7 +160,6 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
             require(bool(entries.get(name)), f"modem initramfs is missing {name}")
         modem_files = Path(__file__).resolve().parents[1] / "packages/ckb01-modem/files"
         for installed, source in (("usr/sbin/ckb01-modem-wait", "ckb01-modem-wait"),
-                                  ("usr/sbin/ckb01-mhi-debug", "ckb01-mhi-debug"),
                                   ("lib/netifd/proto/ckb01_qmi.sh", "ckb01_qmi.sh"),
                                   ("usr/share/ckb01-modem/endpoint-evidence.json", "endpoint-evidence.json"),
                                   ("etc/init.d/ckb01-console", "ckb01-console-init"),
@@ -168,6 +167,11 @@ def verify_initramfs(path, kernel, wireless=False, modem=False, acceleration=Fal
                                   ("usr/sbin/ckb01-sms-backup", "ckb01-sms-backup"),
                                   ("lib/upgrade/keep.d/ckb01-console", "ckb01-console.keep")):
             require(entries[installed] == (modem_files / source).read_bytes(),
+                    f"modem initramfs has stale or changed {installed}")
+        heartbeat_files = Path(__file__).resolve().parents[1] / "packages/ckb01-heartbeat/files"
+        for installed, source in (("etc/init.d/ckb01-heartbeat", "ckb01-heartbeat.init"),
+                                  ("etc/uci-defaults/98-ckb01-heartbeat", "ckb01-heartbeat.defaults")):
+            require(entries[installed] == (heartbeat_files / source).read_bytes(),
                     f"modem initramfs has stale or changed {installed}")
         for lib in ("libqmi-glib.so", "libqrtr-glib.so", "libjson-c.so", "libglib-2.0.so", "libgio-2.0.so", "libgobject-2.0.so", "libsqlite3.so", "libubus.so", "libubox.so", "libblobmsg_json.so"):
             require(any(Path(name).name.startswith(lib) for name in paths),
@@ -241,7 +245,6 @@ def elf64_section_names(raw):
 def verify_board(dtb, wireless=False, acceleration=False):
     require("oppo,ckb01" in prop(dtb, "/", "compatible").split(),
             "embedded DT compatible is not oppo,ckb01")
-    require(prop(dtb, "/", "qcom,board-id", "x") == [8, 0], "unexpected CKB01 board ID")
     require(prop(dtb, "/memory@40000000", "reg", "x") == [0, 0x40000000, 0, 0x20000000],
             "CKB01 DT does not describe 512 MiB RAM")
     # OEM logical LEDs 0x100..0x603, cross-checked against both factory DTs.
@@ -253,10 +256,31 @@ def verify_board(dtb, wireless=False, acceleration=False):
                               ("signal1-blue", "blue:signal1", 0),
                               ("signal2-blue", "blue:signal2", 19),
                               ("signal3-blue", "blue:signal3", 20), ("signal-red", "red:signal", 51)):
-        node = f"/leds/{name}"
+        node = f"/leds/led-{name}"
         require(prop(dtb, node, "gpios", "x")[-2:] == [gpio, 0],
                 f"LED {label} must use active-high GPIO{gpio}")
-        require(prop(dtb, node, "label") == label, f"LED {name} has the wrong label")
+        color, role = label.split(":")
+        if role.startswith("signal"):
+            if role[-1].isdigit():
+                require(prop(dtb, node, "function-enumerator", "x") == [int(role[-1])],
+                        f"LED {name} has the wrong index")
+            role = "indicator"
+        require(prop(dtb, node, "function") == role and
+                prop(dtb, node, "color", "x") == [{"red": 1, "green": 2, "blue": 3}[color]],
+                f"LED {name} has the wrong function or color")
+    require(prop(dtb, "/soc/mdio@90000", "reset-gpios", "x")[-2:] == [37, 1],
+            "CKB01 PHY reset must be GPIO37 active low")
+    require(prop(dtb, "/regulator-usb-5v-dcdc", "compatible") == "regulator-fixed" and
+            prop(dtb, "/regulator-usb-5v-dcdc", "gpio", "x")[-2:] == [12, 0],
+            "CKB01 rear USB 5V DC-DC must be GPIO12 active high")
+    require(prop(dtb, "/regulator-usb-5v-vbus", "compatible") == "regulator-fixed" and
+            prop(dtb, "/regulator-usb-5v-vbus", "gpio", "x")[-2:] == [4, 0] and
+            prop(dtb, "/regulator-usb-5v-vbus", "vin-supply", "x") ==
+            prop(dtb, "/regulator-usb-5v-dcdc", "phandle", "x"),
+            "CKB01 rear USB 5V VBUS must be GPIO4 active high chained to 5V DC-DC")
+    require(prop(dtb, "/soc/serial@78b1000", "status") == "okay" and
+            prop(dtb, "/soc/pinctrl@1000000/blsp1-uart3-state", "pins").split() == ["gpio48", "gpio49"],
+            "CKB01 blsp1_uart3 must be enabled with 2-wire GPIO48/49 pinctrl")
     frame = "/soc/interrupt-controller@b000000/v2m@0"
     try:
         require(prop(dtb, frame, "compatible") == "arm,gic-v2m-frame",
@@ -281,7 +305,7 @@ def verify_board(dtb, wireless=False, acceleration=False):
     if wireless:
         node = "/soc/wifi@c0000000"
         require(prop(dtb, node, "status") == "okay", "wireless DT is disabled")
-        require(prop(dtb, node, "qcom,ath11k-calibration-variant") == "OPPO-CKB01",
+        require(prop(dtb, node, "qcom,calibration-variant") == "OPPO-CKB01",
                 "wireless DT has the wrong BDF variant")
         require(prop(dtb, node, "qcom,ath11k-fw-memory-mode", "x") == [1],
                 "wireless DT must use firmware memory mode 1")
@@ -330,8 +354,8 @@ def boot_safety(fit, kernel):
 
 
 def verify_fit(fit, initramfs, work, wireless=False, modem=False, acceleration=False, daede=False):
-    require(prop(fit, "/configurations", "default") == "config@1", "FIT default must be config@1")
-    config = "/configurations/config@1"
+    require(prop(fit, "/configurations", "default") == "config@hk09", "FIT default must be config@hk09")
+    config = "/configurations/config@hk09"
     kernel_node = prop(fit, config, "kernel")
     fdt_node = prop(fit, config, "fdt")
     require(kernel_node == "kernel@1" and fdt_node == "fdt@1", "unexpected stock FIT image names")
@@ -409,14 +433,6 @@ def package(source, initramfs, output, wireless=False, modem=False, acceleration
         except (OSError, zlib.error, struct.error, EOFError) as error:
             safety = {'kernel_buffer_safe': False, 'error': str(error)}
         (output / 'boot-safety.json').write_text(json.dumps(safety, indent=2) + '\n')
-        dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
-        alias = "/configurations/config@hk09"
-        if "config@hk09" not in children(fit, "/configurations"):
-            command("fdtput", "-c", fit, alias)
-        for name, value in (("description", "OpenWrt OPPO CKB01 HK09"),
-                            ("kernel", "kernel@1"), ("fdt", "fdt@1")):
-            command("fdtput", "-t", "s", fit, alias, name, value)
-        # Tree growth must preserve payload bytes and their hashes.
         dtb, paths, report = verify_fit(fit, initramfs, work, wireless, modem, acceleration, daede)
         command("dumpimage", "-l", fit)
         (work / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")

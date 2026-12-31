@@ -70,6 +70,41 @@ class LedPolicyTests(unittest.TestCase):
             result = shell('led_sys=' + shlex.quote(tmp) + '; ckb01_led_path mobile_green; ckb01_led_path status')
             self.assertEqual(result.splitlines(), [str(root/'class/leds/green:status/brightness'), str(gpio/'value')])
 
+    def test_upstream_indicator_led_names_and_legacy_signal_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('green:mobile', 'blue:indicator-1', 'blue:indicator-2', 'blue:indicator-3', 'red:indicator'):
+                d = root / 'class/leds' / name
+                d.mkdir(parents=True)
+                (d / 'brightness').touch()
+            result = shell(
+                'led_sys=' + shlex.quote(tmp) +
+                '; ckb01_led_path signal1; ckb01_led_path signal2; ckb01_led_path signal3; ckb01_led_path signal_red'
+            )
+            self.assertEqual(
+                result.splitlines(),
+                [
+                    str(root / 'class/leds/blue:indicator-1/brightness'),
+                    str(root / 'class/leds/blue:indicator-2/brightness'),
+                    str(root / 'class/leds/blue:indicator-3/brightness'),
+                    str(root / 'class/leds/red:indicator/brightness'),
+                ],
+            )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('green:mobile', 'blue:signal1', 'red:signal'):
+                d = root / 'class/leds' / name
+                d.mkdir(parents=True)
+                (d / 'brightness').touch()
+            result = shell('led_sys=' + shlex.quote(tmp) + '; ckb01_led_path signal1; ckb01_led_path signal_red')
+            self.assertEqual(
+                result.splitlines(),
+                [
+                    str(root / 'class/leds/blue:signal1/brightness'),
+                    str(root / 'class/leds/red:signal/brightness'),
+                ],
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

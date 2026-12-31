@@ -11,19 +11,19 @@ ckb01_led_mapping() {
 		mobile_red) echo 'red:mobile 42' ;;
 		mobile_green) echo 'green:mobile 43' ;;
 		mobile_blue) echo 'blue:mobile 18' ;;
-		signal1) echo 'blue:signal1 0' ;;
-		signal2) echo 'blue:signal2 19' ;;
-		signal3) echo 'blue:signal3 20' ;;
-		signal_red) echo 'red:signal 51' ;;
+		signal1) echo 'blue:indicator-1 0 blue:signal1' ;;
+		signal2) echo 'blue:indicator-2 19 blue:signal2' ;;
+		signal3) echo 'blue:indicator-3 20 blue:signal3' ;;
+		signal_red) echo 'red:indicator 51 red:signal' ;;
 		*) return 1 ;;
 	esac
 }
 
 ckb01_led_path() {
-	local role="$1" name pin chip base number
+	local role="$1" name pin legacy chip base number
 	set -- $(ckb01_led_mapping "$role")
-	[ "$#" = 2 ] || return 1
-	name=$1; pin=$2
+	[ "$#" -ge 2 ] || return 1
+	name=$1; pin=$2; legacy=${3:-}
 	# Old DT erroneously names the mobile LEDs as status. Presence of the
 	# corrected mobile node distinguishes the two layouts without guessing.
 	if [ ! -d "$led_sys/class/leds/green:mobile" ]; then
@@ -35,6 +35,10 @@ ckb01_led_path() {
 	fi
 	if [ -n "$name" ] && [ -w "$led_sys/class/leds/$name/brightness" ]; then
 		printf '%s\n' "$led_sys/class/leds/$name/brightness"
+		return 0
+	fi
+	if [ -n "$legacy" ] && [ -w "$led_sys/class/leds/$legacy/brightness" ]; then
+		printf '%s\n' "$led_sys/class/leds/$legacy/brightness"
 		return 0
 	fi
 	# Compatibility with an already booted kernel: no fixed global GPIO base,

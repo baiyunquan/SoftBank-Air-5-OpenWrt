@@ -52,12 +52,11 @@ class ModemCode(unittest.TestCase):
 
 class ModemIntegration(unittest.TestCase):
     def test_ckb01_kernel_patch_exists_and_is_board_scoped(self):
-        p=ROOT/'patches/tree/ckb01/0003-qualcommax-ckb01-sdx55.patch'
+        p=ROOT/'patches/tree/ckb01/0003-generic-backport-oppo-ckb01-mhi.patch'
         self.assertTrue(p.exists(), 'CKB01 MHI patch is missing')
         text=p.read_text()
-        for part in ['oppo,ckb01','ckb01-sdx55','0x010c','"QMI1"','"IPCR"','"IP_SW0"','"IP_HW0"']:
+        for part in ['oppo,ckb01','oppo-ckb01','0x010c','modem_qcom_v2_mhiv_config','platform_managed_recovery','16384']:
             self.assertIn(part,text)
-        self.assertIn('60000',text)
     def test_package_carries_qrtr_pdc_and_data_dependencies(self):
         p=ROOT/'packages/ckb01-modem/Makefile'
         self.assertTrue(p.exists(),'modem package is missing')

@@ -4,7 +4,9 @@
 umask 077
 root=/tmp/ckb01-diag-route
 program=/usr/bin/test_diag
-expected=9b97b570a7b1787c13e7438712f7911868666daab143e982ef9e1e9c1bd559d3
+# Verified OEM /usr/bin/test_diag SHA-256 hashes (CKB01 291 and 295 firmware).
+expected_291=9b97b570a7b1787c13e7438712f7911868666daab143e982ef9e1e9c1bd559d3
+expected_295=de9354995707222cf6e5980ac7e0bd3654531c2d2d776d0f6e3a23bf695fb0a1
 error() { echo "ckb01-diag-route: $*" >&2; }
 guard() {
  [ "$(id -u)" = 0 ] && [ "$(uname -m)" = armv7l ] &&
@@ -43,7 +45,11 @@ case "${1:-status}" in
   # Do not take ownership of another diagnostic application or default route.
   [ "$(tr -d '\000\r\n' </data/debug_transport.conf)" = usb ] || { error 'only the verified USB default is supported'; exit 69; }
   [ -z "$(pidof test_diag 2>/dev/null)" ] || { error 'unmanaged test_diag is already running'; exit 75; }
-  [ "$(sha256sum "$program" | cut -d' ' -f1)" = "$expected" ] || { error 'unverified OEM test_diag binary'; exit 69; }
+  actual=$(sha256sum "$program" | cut -d' ' -f1)
+  case "$actual" in
+   "$expected_291"|"$expected_295") ;;
+   *) error 'unverified OEM test_diag binary'; exit 69 ;;
+  esac
   "$program" -p 7 >"$root/owner.log" 2>&1 </dev/null &
   pid=$!
   birth=$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)
