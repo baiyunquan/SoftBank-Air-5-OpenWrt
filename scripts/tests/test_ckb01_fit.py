@@ -226,14 +226,14 @@ class Ckb01FitTests(unittest.TestCase):
     vreg_usb_5v_dcdc: regulator-usb-5v-dcdc {
         compatible = "regulator-fixed";
         regulator-name = "usb_5v_dcdc";
-        gpio = <&tlmm 12 0>;
+        gpios = <&tlmm 12 0>;
         enable-active-high;
         regulator-boot-on;
     };
     vreg_usb_5v_vbus: regulator-usb-5v-vbus {
         compatible = "regulator-fixed";
         regulator-name = "usb_5v_vbus";
-        gpio = <&tlmm 4 0>;
+        gpios = <&tlmm 4 0>;
         enable-active-high;
         vin-supply = <&vreg_usb_5v_dcdc>;
         regulator-always-on;

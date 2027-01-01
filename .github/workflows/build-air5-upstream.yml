@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: a74537a27171221f4bf07630a2c3a984b5945489
+  AIR5_SHA: ee5bc86c1109921a77855672aab55a2ac0dda6f9
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
