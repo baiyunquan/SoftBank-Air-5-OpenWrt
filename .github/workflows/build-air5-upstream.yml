@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: a3c5dcc85c30f4e8fa3a9603e421fe7ee02b676b
+  AIR5_SHA: a74537a27171221f4bf07630a2c3a984b5945489
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -91,7 +91,7 @@ jobs:
           } | sha256sum | cut -c1-16)
           patch_hash=$({
             LC_ALL=C sha256sum \
-              openwrt/target/linux/generic/backport-6.18/937-*.patch \
+              openwrt/target/linux/generic/pending-6.18/937-*.patch \
               openwrt/target/linux/qualcommax/dts/ipq8072-ckb01.dts \
               openwrt/package/utils/ckb01-heartbeat/Makefile \
               openwrt/package/utils/ckb01-heartbeat/src/ckb01-heartbeat.c \
