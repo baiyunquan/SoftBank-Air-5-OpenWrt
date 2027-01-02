@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AIR5_SHA: ee5bc86c1109921a77855672aab55a2ac0dda6f9
+  AIR5_SHA: b20dd87fd746ed3d00f5dcfe6491c693025f283a
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
@@ -79,6 +79,7 @@ jobs:
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/board.d/02_network
           sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
+          sh -n openwrt/target/linux/qualcommax/ipq807x/base-files/etc/init.d/modem
 
       - name: Compute shared OpenWrt cache keys
         run: |
