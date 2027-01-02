@@ -1,5 +1,29 @@
 #!/bin/sh
 # Called before procd, with the AIR5ROOT ext4 carrier mounted at $1.
+
+# Align with OpenWrt package/utils/e2fsprogs/files/e2fsck.sh:
+# run non-interactive preen before mount; accept 0/1/2, reject >=4.
+ckb01_system_fsck() {
+	local dev="$1" rc
+	if ! command -v e2fsck >/dev/null 2>&1; then
+		echo "ckb01-init: e2fsck unavailable; mounting $dev unchecked"
+		return 0
+	fi
+	e2fsck -p "$dev"
+	rc=$?
+	case "$rc" in
+		0) return 0 ;;
+		1|2)
+			echo "ckb01-init: e2fsck repaired $dev (exit $rc)"
+			return 0
+			;;
+		*)
+			echo "ckb01-init: e2fsck failed on $dev (exit $rc)"
+			return "$rc"
+			;;
+	esac
+}
+
 ckb01_system_cleanup() {
 	umount -l "$1/rom" 2>/dev/null || true
 	umount -l "$1/overlay" 2>/dev/null || true

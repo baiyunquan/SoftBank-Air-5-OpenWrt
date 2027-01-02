@@ -61,8 +61,36 @@ ckb01_system_mount "$2"
             S.build_partition(tar,partition,64*1024*1024,work)
             report=S.verify_partition(partition,work)
             self.assertEqual(report['acl_owner'],'0:0')
+            self.assertEqual(report['journal'],'enabled (has_journal)')
+            self.assertIn('has_journal', S.run('debugfs', '-R', 'stats', partition))
             bad=p/'bad';bad.write_bytes(b'corrupted')
             S.run('debugfs','-w','-R','rm /system.squashfs',partition)
             S.run('debugfs','-w','-R',f'write {bad} /system.squashfs',partition)
             with self.assertRaisesRegex(ValueError,'hash mismatch'):
                 S.verify_partition(partition,work)
+
+    def test_fsck_helper_aligns_with_openwrt_e2fsck_exit_codes(self):
+        helper = ROOT / 'devices/oppo_ckb01/files/lib/functions/ckb01-system.sh'
+        for code, expect_ok in [(0, True), (1, True), (2, True), (4, False), (8, False)]:
+            with self.subTest(exit_code=code):
+                script = f'''
+. "$1"
+e2fsck() {{
+    [ "$1" = "-p" ] && [ "$2" = "/dev/sdb2" ] || return 99
+    return {code}
+}}
+ckb01_system_fsck /dev/sdb2
+'''
+                r = subprocess.run(['sh', '-c', script, 'test', str(helper)],
+                                   capture_output=True, text=True)
+                if expect_ok:
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                else:
+                    self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+
+    def test_initramfs_pivot_patch_checks_ext4_before_mount(self):
+        patch = (ROOT / 'patches/tree/ckb01/0005-generic-initramfs-pivot-sda2.patch').read_text()
+        fsck_pos = patch.find('ckb01_system_fsck "$ROOT_DEV"')
+        mount_pos = patch.find('mount -t ext4 -o rw,noatime "$ROOT_DEV" "$NEW_ROOT"')
+        self.assertGreater(fsck_pos, 0)
+        self.assertGreater(mount_pos, fsck_pos)

@@ -45,6 +45,26 @@ class WifiHelpers(unittest.TestCase):
         self.assertEqual((self.work / "art").read_bytes(), before)
         self.assertIn(hashlib.sha256(cal).hexdigest(), (self.work / "state").read_text())
 
+    def test_revalidation_skips_rewrite_when_existing_caldata_matches(self):
+        cal = self.art()
+        first = self.shell('ckb01_caldata_extract art 262144 cal.bin state')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        inode_before = (self.work / "cal.bin").stat().st_ino
+        (self.work / "state").unlink()
+
+        second = self.shell('ckb01_caldata_extract art 262144 cal.bin state')
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual((self.work / "cal.bin").stat().st_ino, inode_before)
+        state = (self.work / "state").read_text()
+        self.assertIn("status=ready", state)
+        self.assertIn(hashlib.sha256(cal).hexdigest(), state)
+
+        # Corrupted existing file must still be replaced atomically.
+        (self.work / "cal.bin").write_bytes(b"corrupt")
+        third = self.shell('ckb01_caldata_extract art 262144 cal.bin state')
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual((self.work / "cal.bin").read_bytes(), cal)
+
     def test_art_lookup_accepts_lowercase_smem_partition_labels(self):
         result = self.shell('''
 find_mtd_chardev() { [ "$1" = '0:art' ] && printf '/dev/mtd8\\n'; }

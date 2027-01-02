@@ -145,7 +145,7 @@ def verify(image, total_mib=DEFAULT_TOTAL_MIB, work=None, daede=False):
                 "volume_bytes": expected_p2_bytes,
                 "label": "AIR5ROOT",
                 "filesystem": "ext4",
-                "journal": "disabled (^has_journal)",
+                "journal": "enabled (has_journal)",
                 "filesystem_check": e2fsck_out,
             },
             "acl_owner": "0:0",

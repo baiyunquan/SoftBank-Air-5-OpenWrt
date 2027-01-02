@@ -71,6 +71,12 @@ ckb01_caldata_extract() (
 	}
 	art_hash=$(sha256sum "$work/first" | awk '{print $1}')
 	cal_hash=$(sha256sum "$work/caldata" | awk '{print $1}')
+	if [ -f "$output" ] && [ ! -L "$output" ] && cmp -s "$work/caldata" "$output" 2>/dev/null; then
+		printf 'status=ready\nsource=%s\nart_bytes=262144\noffset=0x1000\ncal_bytes=131072\nart_sha256=%s\ncal_sha256=%s\nchecksum=xor16-ffff\n' \
+			"$art" "$art_hash" "$cal_hash" >"$state"
+		logger -t ckb01-caldata "Verified existing CKB01 calibration at $output from $art; SHA256=$cal_hash" || true
+		return 0
+	fi
 	mkdir -p "$(dirname "$output")" || return 1
 	# Stage in the destination directory so firmware readers see an atomic publish.
 	staged=$(mktemp "$output.XXXXXX") || return 1

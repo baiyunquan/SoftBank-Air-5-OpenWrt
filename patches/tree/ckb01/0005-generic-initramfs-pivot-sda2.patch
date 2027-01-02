@@ -1,6 +1,6 @@
 --- a/target/linux/generic/other-files/init
 +++ b/target/linux/generic/other-files/init
-@@ -1,14 +1,123 @@
+@@ -1,14 +1,128 @@
  #!/bin/sh
  # Copyright (C) 2006 OpenWrt.org
 -export INITRAMFS=1
@@ -79,30 +79,35 @@
 +			elapsed=$((elapsed + 1))
 +		done
 +		if [ -n "$ROOT_DEV" ]; then
-+			boot_log "mounting $ROOT_DEV on $NEW_ROOT"
-+			if mount -t ext4 -o rw,noatime "$ROOT_DEV" "$NEW_ROOT"; then
-+				if [ -f "$NEW_ROOT/ckb01-system.conf" ]; then
-+					if ckb01_system_mount "$NEW_ROOT"; then
-+						boot_log "compressed persistent root ready: $ROOT_DEV"
++			boot_log "checking $ROOT_DEV before mount"
++			if ckb01_system_fsck "$ROOT_DEV"; then
++				boot_log "mounting $ROOT_DEV on $NEW_ROOT"
++				if mount -t ext4 -o rw,noatime "$ROOT_DEV" "$NEW_ROOT"; then
++					if [ -f "$NEW_ROOT/ckb01-system.conf" ]; then
++						if ckb01_system_mount "$NEW_ROOT"; then
++							boot_log "compressed persistent root ready: $ROOT_DEV"
++							unset INITRAMFS
++							unmount_early_fs
++							exec /bin/busybox switch_root "$NEW_ROOT" /sbin/init
++						fi
++						boot_log "compressed root failed validation/mount; using RAM recovery"
++						ckb01_system_cleanup "$NEW_ROOT"
++					elif [ -f "$NEW_ROOT/etc/openwrt_release" ] &&
++					   [ -x "$NEW_ROOT/sbin/init" ] &&
++					   [ -d "$NEW_ROOT/lib/modules/$(uname -r)" ] &&
++					   [ "$(cat "$NEW_ROOT/usr/share/ckb01-system/build-id" 2>/dev/null)" = "$(cat /usr/share/ckb01-system/build-id 2>/dev/null)" ]; then
++						boot_log "persistent root ready: $ROOT_DEV; starting OpenWrt"
 +						unset INITRAMFS
 +						unmount_early_fs
 +						exec /bin/busybox switch_root "$NEW_ROOT" /sbin/init
 +					fi
-+					boot_log "compressed root failed validation/mount; using RAM recovery"
-+					ckb01_system_cleanup "$NEW_ROOT"
-+				elif [ -f "$NEW_ROOT/etc/openwrt_release" ] &&
-+				   [ -x "$NEW_ROOT/sbin/init" ] &&
-+				   [ -d "$NEW_ROOT/lib/modules/$(uname -r)" ] &&
-+				   [ "$(cat "$NEW_ROOT/usr/share/ckb01-system/build-id" 2>/dev/null)" = "$(cat /usr/share/ckb01-system/build-id 2>/dev/null)" ]; then
-+					boot_log "persistent root ready: $ROOT_DEV; starting OpenWrt"
-+					unset INITRAMFS
-+					unmount_early_fs
-+					exec /bin/busybox switch_root "$NEW_ROOT" /sbin/init
++					boot_log "AIR5ROOT lacks OpenWrt init or matching kernel modules"
++					umount "$NEW_ROOT" || umount -l "$NEW_ROOT"
++				else
++					boot_log "cannot mount AIR5ROOT; using RAM recovery"
 +				fi
-+				boot_log "AIR5ROOT lacks OpenWrt init or matching kernel modules"
-+				umount "$NEW_ROOT" || umount -l "$NEW_ROOT"
 +			else
-+				boot_log "cannot mount AIR5ROOT; using RAM recovery"
++				boot_log "AIR5ROOT failed e2fsck; using RAM recovery"
 +			fi
 +		else
 +			boot_log "no unique AIR5ROOT found"

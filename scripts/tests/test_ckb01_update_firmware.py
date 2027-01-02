@@ -68,6 +68,8 @@ class UpdateAir5FirmwareTests(unittest.TestCase):
             self.assertEqual(len(sq_sha), 64)
 
             part2 = work / 'part2.new.ext4'
+            stats = subprocess.check_output(['debugfs', '-R', 'stats', str(part2)], text=True)
+            self.assertIn('has_journal', stats)
             out = subprocess.check_output(['debugfs', '-R', 'cat /upper/etc/config/network', str(part2)], text=True)
             self.assertIn("192.168.5.1", out)
             etc_stat = subprocess.check_output(['debugfs', '-R', 'stat /upper/etc', str(part2)], text=True)

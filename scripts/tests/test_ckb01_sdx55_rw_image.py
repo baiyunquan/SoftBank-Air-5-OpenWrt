@@ -50,6 +50,7 @@ class Ckb01Sdx55RwImageTests(unittest.TestCase):
             self.assertTrue(report_file.is_file())
             self.assertEqual(img_file.stat().st_size, 80 * 1024 * 1024)
             self.assertEqual(report["partition_2"]["label"], "AIR5ROOT")
+            self.assertEqual(report["partition_2"]["journal"], "enabled (has_journal)")
             self.assertEqual(report["acl_owner"], "0:0")
 
             with img_file.open("rb") as f:

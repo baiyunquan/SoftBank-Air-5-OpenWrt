@@ -129,7 +129,7 @@ chmod 0755 {q(str(carrier / 'upper'))}
 [ ! -d {q(str(carrier / 'upper/etc/config'))} ] || chmod 0755 {q(str(carrier / 'upper/etc/config'))}
 chmod 0700 {q(str(carrier / 'work'))}
 chmod 0600 {q(str(sq_path))} {q(str(conf_path))}
-mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N 16384 -E discard -d {q(str(carrier))} {q(str(part2_new))} >/dev/null
+mkfs.ext4 -F -L AIR5ROOT -m 1 -N 16384 -E discard -d {q(str(carrier))} {q(str(part2_new))} >/dev/null
 '''
     run(['fakeroot', 'sh', '-c', script])
     run(['e2fsck', '-f', '-n', part2_new], capture_output=True)

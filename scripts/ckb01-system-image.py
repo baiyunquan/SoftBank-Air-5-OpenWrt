@@ -100,7 +100,7 @@ def build_partition(tarball, partition, size_bytes, work, inodes=16384):
     hash=$(sha256sum "$3/system.squashfs" | cut -d " " -f1)
     printf 'FORMAT=ckb01-squashfs-v1\\nBUILD_ID=%s\\nKERNEL_RELEASE=%s\\nSYSTEM_SHA256=%s\\n' "$id" "$kernel" "$hash" > "$3/ckb01-system.conf"
     truncate -s "$5" "$4"
-    mkfs.ext4 -F -L AIR5ROOT -O ^has_journal -m 1 -N "$6" -E discard -d "$3" "$4" >/dev/null
+    mkfs.ext4 -F -L AIR5ROOT -m 1 -N "$6" -E discard -d "$3" "$4" >/dev/null
     '''
     run('fakeroot', 'sh', '-ec', script, 'ckb01-system', tarball, root, carrier, partition, size_bytes, inodes)
     return {"system_bytes": (carrier / "system.squashfs").stat().st_size}
@@ -108,6 +108,9 @@ def build_partition(tarball, partition, size_bytes, work, inodes=16384):
 
 def verify_partition(partition, work, daede=False):
     run('e2fsck', '-f', '-n', partition)
+    stats = run('debugfs', '-R', 'stats', partition)
+    if 'has_journal' not in stats:
+        raise ValueError('AIR5ROOT ext4 journal (has_journal) is missing')
     manifest = work / 'carrier-manifest.txt'
     run('debugfs', '-R', f'dump /ckb01-system.conf {manifest}', partition)
     if not manifest.exists():
@@ -148,6 +151,7 @@ def verify_partition(partition, work, daede=False):
     return {'format': FORMAT, 'system_bytes': sq.stat().st_size,
             'system_sha256': sha(sq), 'build_id': fields['BUILD_ID'],
             'kernel_release': fields['KERNEL_RELEASE'], 'acl_owner': '0:0',
+            'journal': 'enabled (has_journal)',
             'persistence': 'SquashFS lower + ext4 upper/work on AIR5ROOT; SDX55 backing file stays in /data'}
 
 
